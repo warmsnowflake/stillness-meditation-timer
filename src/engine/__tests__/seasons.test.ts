@@ -10,9 +10,10 @@ describe('Seasonal Calendar Detection', () => {
     expect(detectSeasonFromDate(new Date('2026-10-18T12:00:00Z'))).toBe('autumn')
   })
 
-  it('resolves auto, explicit overrides, and off mode cleanly', () => {
+  it('resolves auto, water, explicit overrides, and off mode cleanly', () => {
     const decDate = new Date('2026-12-11T12:00:00Z')
     expect(resolveActiveSeason('auto', decDate)).toBe('winter')
+    expect(resolveActiveSeason('water', decDate)).toBe('water')
     expect(resolveActiveSeason('spring', decDate)).toBe('spring')
     expect(resolveActiveSeason('off', decDate)).toBeNull()
   })

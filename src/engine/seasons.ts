@@ -1,6 +1,6 @@
 import type { SeasonMode } from '../types/timer'
 
-export type ConcreteSeason = 'winter' | 'spring' | 'summer' | 'autumn'
+export type ConcreteSeason = 'winter' | 'water' | 'spring' | 'summer' | 'autumn'
 
 export interface SeasonInfo {
   id: ConcreteSeason
@@ -12,17 +12,22 @@ export const SEASONS_CATALOG: Record<ConcreteSeason, SeasonInfo> = {
   winter: {
     id: 'winter',
     label: 'Winter',
-    ambience: 'Falling Snow',
+    ambience: 'Gentle Snow',
+  },
+  water: {
+    id: 'water',
+    label: 'Water',
+    ambience: 'Soft Droplets',
   },
   spring: {
     id: 'spring',
     label: 'Spring',
-    ambience: 'Blossom Petals',
+    ambience: 'Soft Petals',
   },
   summer: {
     id: 'summer',
     label: 'Summer',
-    ambience: 'Warm Fireflies',
+    ambience: 'Warm Motes',
   },
   autumn: {
     id: 'autumn',

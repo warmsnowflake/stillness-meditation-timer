@@ -73,6 +73,7 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 export type SeasonMode =
   | 'auto'
   | 'winter'
+  | 'water'
   | 'spring'
   | 'summer'
   | 'autumn'

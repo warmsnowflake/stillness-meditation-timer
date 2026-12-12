@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Bookmark,
+  Droplets,
   Flower2,
   Leaf,
   SlidersHorizontal,
@@ -30,6 +31,7 @@ type ActiveTab = 'timer' | 'presets' | 'journal'
 
 const SEASON_CYCLE: SeasonMode[] = [
   'auto',
+  'water',
   'winter',
   'spring',
   'summer',
@@ -210,13 +212,15 @@ export function App() {
   const SeasonIcon =
     activeSeason === 'winter'
       ? Snowflake
-      : activeSeason === 'spring'
-        ? Flower2
-        : activeSeason === 'summer'
-          ? Sun
-          : activeSeason === 'autumn'
-            ? Leaf
-            : Snowflake
+      : activeSeason === 'water'
+        ? Droplets
+        : activeSeason === 'spring'
+          ? Flower2
+          : activeSeason === 'summer'
+            ? Sun
+            : activeSeason === 'autumn'
+              ? Leaf
+              : Snowflake
 
   const seasonPillLabel =
     appState.settings.season === 'off'

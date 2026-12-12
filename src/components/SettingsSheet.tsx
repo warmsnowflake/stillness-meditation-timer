@@ -23,12 +23,13 @@ export function SettingsSheet({
 }: SettingsSheetProps) {
   const detected = SEASONS_CATALOG[detectSeasonFromDate()]
   const SEASON_OPTIONS: { id: SeasonMode; label: string; sub: string }[] = [
-    { id: 'auto', label: 'Auto', sub: `${detected.label} · ${detected.ambience}` },
-    { id: 'winter', label: 'Winter', sub: 'Falling Snow' },
-    { id: 'spring', label: 'Spring', sub: 'Blossom Petals' },
-    { id: 'summer', label: 'Summer', sub: 'Warm Fireflies' },
+    { id: 'auto', label: 'Auto', sub: `${detected.label}` },
+    { id: 'winter', label: 'Winter', sub: 'Gentle Snow' },
+    { id: 'water', label: 'Water', sub: 'Soft Droplets' },
+    { id: 'spring', label: 'Spring', sub: 'Soft Petals' },
+    { id: 'summer', label: 'Summer', sub: 'Warm Motes' },
     { id: 'autumn', label: 'Autumn', sub: 'Drifting Leaves' },
-    { id: 'off', label: 'Off', sub: 'Solid Minimalist' },
+    { id: 'off', label: 'Off', sub: 'Solid Minimal' },
   ]
 
   const handleTestVolume = () => {
