@@ -116,6 +116,7 @@ export function useMeditationSession({
         accumulatedMsRef.current = totalDurationMs
         setStatus('completed')
         setDimmed(false)
+        bellEngine.stopKeepAlive()
         void wakeLockAdapter.release()
         return
       }
@@ -135,17 +136,27 @@ export function useMeditationSession({
 
   useEffect(() => {
     return () => {
+      bellEngine.stopKeepAlive()
       void wakeLockAdapter.release()
     }
   }, [])
 
   const startSession = useCallback(
     (overridePreset?: MeditationPreset) => {
-      bellEngine.unlock()
+      const targetPreset = overridePreset ?? preset
+      const targetSegments = buildSessionTimeline(targetPreset)
       bellEngine.stopAll()
-      setSessionPreset(overridePreset ?? preset)
+      bellEngine.unlock(true)
+
+      // Fire t=0 opening bell synchronously inside the iPhone tap gesture!
+      const openingBells = collectDueBells(targetSegments, -1, 0, targetPreset)
+      if (openingBells.length > 0) {
+        playBells(openingBells)
+      }
+
+      setSessionPreset(targetPreset)
       accumulatedMsRef.current = 0
-      lastBellCheckMsRef.current = -1
+      lastBellCheckMsRef.current = 0
       anchorTimeRef.current = performance.now()
       setElapsedMs(0)
       setDimmed(false)
@@ -153,7 +164,7 @@ export function useMeditationSession({
       setStatus('running')
       void wakeLockAdapter.acquire(settings.keepAwake)
     },
-    [preset, settings.keepAwake],
+    [preset, settings.keepAwake, playBells],
   )
 
   const pauseSession = useCallback(() => {
@@ -162,12 +173,13 @@ export function useMeditationSession({
     accumulatedMsRef.current += now - anchorTimeRef.current
     setElapsedMs(accumulatedMsRef.current)
     setStatus('paused')
+    bellEngine.stopKeepAlive()
     void wakeLockAdapter.release()
   }, [status])
 
   const resumeSession = useCallback(() => {
     if (status !== 'paused') return
-    bellEngine.unlock()
+    bellEngine.unlock(true)
     anchorTimeRef.current = performance.now()
     setStatus('running')
     void wakeLockAdapter.acquire(settings.keepAwake)
@@ -175,7 +187,7 @@ export function useMeditationSession({
 
   const skipSegment = useCallback(() => {
     if (status !== 'running' && status !== 'paused') return
-    bellEngine.unlock()
+    bellEngine.unlock(true)
     const nextOffsetMs = snapshot.activeSegment.endOffsetMs
     const dueBells = collectDueBells(
       segments,
@@ -195,6 +207,7 @@ export function useMeditationSession({
     if (nextOffsetMs >= totalMs) {
       setStatus('completed')
       setDimmed(false)
+      bellEngine.stopKeepAlive()
       void wakeLockAdapter.release()
     }
   }, [status, snapshot, segments, effectivePreset, playBells])
@@ -202,6 +215,7 @@ export function useMeditationSession({
   const finishAndClose = useCallback(
     (savePartial = true, note?: string) => {
       bellEngine.stopAll()
+      bellEngine.stopKeepAlive()
       if (savePartial && (status === 'completed' || elapsedMs >= 10_000)) {
         recordRun(elapsedMs, note)
       }

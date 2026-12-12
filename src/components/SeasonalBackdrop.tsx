@@ -47,12 +47,12 @@ function createParticle(
         ? Math.random() * height
         : -16 - Math.random() * 40
 
-  // Ultra-gentle prompt-box style snow: tiny motes, slow 9–22 px/sec float
+  // Ultra-gentle prompt-box style snow: fine motes, slow 9–22 px/sec float
   if (season === 'winter') {
     return {
       x,
       y,
-      size: 1.0 + depth * 1.6,
+      size: 1.4 + depth * 2.0,
       vy: 9 + depth * 13,
       vx: -2.5 + Math.random() * 5,
       swayAmp: 4 + depth * 7,
@@ -60,7 +60,7 @@ function createParticle(
       phase: Math.random() * Math.PI * 2,
       rotation: 0,
       rotSpeed: 0,
-      opacity: 0.12 + depth * 0.22,
+      opacity: 0.28 + depth * 0.36,
       tintIndex: 0,
     }
   }
@@ -70,7 +70,7 @@ function createParticle(
     return {
       x,
       y,
-      size: 6 + depth * 7,
+      size: 7 + depth * 8,
       vy: 26 + depth * 26,
       vx: 1.5 + depth * 2,
       swayAmp: 1.2,
@@ -78,7 +78,7 @@ function createParticle(
       phase: Math.random() * Math.PI * 2,
       rotation: 0,
       rotSpeed: 0,
-      opacity: 0.1 + depth * 0.18,
+      opacity: 0.22 + depth * 0.3,
       tintIndex: 0,
     }
   }
@@ -87,7 +87,7 @@ function createParticle(
     return {
       x,
       y,
-      size: 2.2 + depth * 2.4,
+      size: 2.8 + depth * 2.8,
       vy: 11 + depth * 13,
       vx: 3 + Math.random() * 5,
       swayAmp: 7 + depth * 9,
@@ -95,7 +95,7 @@ function createParticle(
       phase: Math.random() * Math.PI * 2,
       rotation: Math.random() * Math.PI * 2,
       rotSpeed: (Math.random() - 0.5) * 0.45,
-      opacity: 0.14 + depth * 0.2,
+      opacity: 0.26 + depth * 0.3,
       tintIndex: Math.floor(Math.random() * 3),
     }
   }
@@ -104,7 +104,7 @@ function createParticle(
     return {
       x,
       y,
-      size: 1.3 + depth * 1.8,
+      size: 1.6 + depth * 2.1,
       vy: -(6 + depth * 10),
       vx: -2 + Math.random() * 4,
       swayAmp: 5 + depth * 6,
@@ -112,16 +112,16 @@ function createParticle(
       phase: Math.random() * Math.PI * 2,
       rotation: 0,
       rotSpeed: 0,
-      opacity: 0.11 + depth * 0.22,
+      opacity: 0.24 + depth * 0.34,
       tintIndex: Math.floor(Math.random() * 2),
     }
   }
 
-  // Autumn leaves: gentle slow drift
+  // Autumn leaves: gentle slow drift with clear visibility on mobile screens
   return {
     x,
     y,
-    size: 2.8 + depth * 2.8,
+    size: 3.6 + depth * 3.4,
     vy: 12 + depth * 14,
     vx: 3 + Math.random() * 6,
     swayAmp: 8 + depth * 10,
@@ -129,7 +129,7 @@ function createParticle(
     phase: Math.random() * Math.PI * 2,
     rotation: Math.random() * Math.PI * 2,
     rotSpeed: (Math.random() - 0.5) * 0.5,
-    opacity: 0.15 + depth * 0.22,
+    opacity: 0.3 + depth * 0.34,
     tintIndex: Math.floor(Math.random() * 3),
   }
 }
@@ -350,12 +350,17 @@ export function SeasonalBackdrop({ season, isDark }: SeasonalBackdropProps) {
     : 'radial-gradient(ellipse at 50% 0%, rgba(180, 204, 232, 0.18) 0%, rgba(242, 242, 247, 0) 72%)'
 
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-      style={{ backgroundImage: subtleWash }}
-    >
-      <canvas ref={canvasRef} className="block h-full w-full" />
-    </div>
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        style={{ backgroundImage: subtleWash }}
+      />
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-40 block h-full w-full"
+      />
+    </>
   )
 }

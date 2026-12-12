@@ -73,17 +73,17 @@ export function ActiveSessionModal({
   }
 
   return (
-    <div
-      className={`fixed inset-0 z-40 flex flex-col justify-between px-6 py-8 ${
-        hasSeasonalBackdrop ? 'backdrop-blur-md' : ''
-      }`}
-      style={{
-        backgroundColor: hasSeasonalBackdrop
-          ? 'var(--ios-glass)'
-          : 'var(--ios-bg)',
-      }}
-    >
-      {/* Top Bar */}
+    <>
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-[35]"
+        style={{
+          backgroundColor: 'var(--ios-bg)',
+          opacity: hasSeasonalBackdrop ? 0.98 : 1,
+        }}
+      />
+      <div className="fixed inset-0 z-[45] flex flex-col justify-between px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
+        {/* Top Bar */}
       <div className="mx-auto flex w-full max-w-md items-center justify-between">
         <div>
           <div
@@ -313,6 +313,7 @@ export function ActiveSessionModal({
           </button>
         </div>
       )}
-    </div>
+      </div>
+    </>
   )
 }

@@ -38,7 +38,15 @@ export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[
   }
 
   if (prepDuration > 0) {
-    pushSegment('prep', 'prep', 'Start Phase', prepDuration, null, null, null)
+    pushSegment(
+      'prep',
+      'prep',
+      'Start Phase',
+      prepDuration,
+      null,
+      preset.startBell,
+      null,
+    )
   }
 
   for (let cycle = 1; cycle <= repeats; cycle += 1) {
