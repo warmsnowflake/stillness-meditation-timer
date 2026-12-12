@@ -1,0 +1,635 @@
+import {
+  Bell,
+  Calculator,
+  ChevronRight,
+  CopyPlus,
+  Minus,
+  Play,
+  Plus,
+  Repeat,
+  Sliders,
+  Sparkles,
+} from 'lucide-react'
+import { useState } from 'react'
+import { getBellName } from '../engine/bellSynthesizer'
+import {
+  computeTotalSessionSeconds,
+  formatClock,
+  formatHumanDuration,
+  formatPresetFormula,
+} from '../engine/timeline'
+import type { AppSettings, BellCue, MeditationPreset } from '../types/timer'
+import { BellPickerSheet } from './BellPickerSheet'
+import { CalculatorEntryView } from './CalculatorEntryView'
+import { DurationPickerSheet } from './DurationPickerSheet'
+
+interface TimerConfigViewProps {
+  preset: MeditationPreset
+  settings: AppSettings
+  onUpdatePreset: (updater: (prev: MeditationPreset) => MeditationPreset) => void
+  onDuplicateAsNew: () => void
+  onStartSession: () => void
+}
+
+type EntryMode = 'calculator' | 'custom'
+type ActiveBellSlot = 'startBell' | 'interval1Bell' | 'interval2Bell' | 'endBell' | null
+type ActiveDurationSlot = 'prep' | 'interval1' | 'interval2' | 'cooldown' | null
+
+function formatBellSummary(cue: BellCue): string {
+  if (cue.sound === 'silent') return 'Silent'
+  return `${getBellName(cue.sound)} · ${cue.strikes}×`
+}
+
+export function TimerConfigView({
+  preset,
+  settings,
+  onUpdatePreset,
+  onDuplicateAsNew,
+  onStartSession,
+}: TimerConfigViewProps) {
+  const [entryMode, setEntryMode] = useState<EntryMode>('calculator')
+  const [bellSlot, setBellSlot] = useState<ActiveBellSlot>(null)
+  const [durationSlot, setDurationSlot] = useState<ActiveDurationSlot>(null)
+
+  const totalSeconds = computeTotalSessionSeconds(preset)
+
+  return (
+    <div className="space-y-4 pb-28">
+      {/* Mode Toggle: Default Calculator vs Custom Setup */}
+      <div
+        role="tablist"
+        aria-label="Timer entry mode"
+        className="grid grid-cols-2 gap-1 rounded-2xl p-1"
+        style={{ backgroundColor: 'var(--ios-fill)' }}
+      >
+        <button
+          id="mode-toggle-calculator"
+          type="button"
+          role="tab"
+          aria-selected={entryMode === 'calculator'}
+          onClick={() => setEntryMode('calculator')}
+          className="ios-press inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-all"
+          style={{
+            backgroundColor:
+              entryMode === 'calculator' ? 'var(--ios-card)' : 'transparent',
+            color:
+              entryMode === 'calculator'
+                ? 'var(--ios-label)'
+                : 'var(--ios-label-secondary)',
+            boxShadow:
+              entryMode === 'calculator'
+                ? '0 1px 3px rgba(0, 0, 0, 0.1)'
+                : 'none',
+          }}
+        >
+          <Calculator className="h-3.5 w-3.5" />
+          Calculator Entry
+        </button>
+
+        <button
+          id="mode-toggle-custom"
+          type="button"
+          role="tab"
+          aria-selected={entryMode === 'custom'}
+          onClick={() => setEntryMode('custom')}
+          className="ios-press inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-all"
+          style={{
+            backgroundColor:
+              entryMode === 'custom' ? 'var(--ios-card)' : 'transparent',
+            color:
+              entryMode === 'custom'
+                ? 'var(--ios-label)'
+                : 'var(--ios-label-secondary)',
+            boxShadow:
+              entryMode === 'custom' ? '0 1px 3px rgba(0, 0, 0, 0.1)' : 'none',
+          }}
+        >
+          <Sliders className="h-3.5 w-3.5" />
+          Custom Setup
+        </button>
+      </div>
+
+      {entryMode === 'calculator' ? (
+        <CalculatorEntryView
+          preset={preset}
+          onUpdatePreset={onUpdatePreset}
+          onDuplicateAsNew={onDuplicateAsNew}
+          onStartSession={onStartSession}
+          onSwitchToCustom={() => setEntryMode('custom')}
+        />
+      ) : (
+        <div className="space-y-5">
+          {/* Hero Summary Card */}
+          <section className="ios-card p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <label
+                  htmlFor="preset-title-input"
+                  className="text-[11px] font-semibold uppercase tracking-wider"
+                  style={{ color: 'var(--ios-amber)' }}
+                >
+                  Custom Routine
+                </label>
+                <input
+                  id="preset-title-input"
+                  type="text"
+                  value={preset.name}
+                  onChange={(e) =>
+                    onUpdatePreset((p) => ({ ...p, name: e.target.value }))
+                  }
+                  placeholder="Routine Name"
+                  className="mt-0.5 block w-full bg-transparent text-xl font-bold focus:outline-none"
+                />
+              </div>
+              <div className="shrink-0 text-right">
+                <div
+                  className="text-[11px] font-medium uppercase tracking-wider"
+                  style={{ color: 'var(--ios-label-secondary)' }}
+                >
+                  Total Time
+                </div>
+                <div className="tabular-clock text-xl font-bold">
+                  {formatHumanDuration(totalSeconds)}
+                </div>
+              </div>
+            </div>
+
+            <div
+              className="mt-3.5 rounded-xl px-3 py-2 text-xs font-semibold tabular-clock"
+              style={{ backgroundColor: 'var(--ios-fill-secondary)' }}
+            >
+              Formula: {formatPresetFormula(preset)}
+            </div>
+
+            <div className="mt-4 flex items-center gap-2.5">
+              <button
+                id="start-meditation-btn"
+                type="button"
+                onClick={onStartSession}
+                className="ios-press flex flex-1 items-center justify-center gap-2 rounded-2xl py-3.5 text-base font-semibold text-white shadow-sm"
+                style={{ backgroundColor: 'var(--ios-amber)' }}
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Begin Session
+              </button>
+              <button
+                id="save-copy-preset-btn"
+                type="button"
+                onClick={onDuplicateAsNew}
+                className="ios-press flex items-center justify-center gap-1.5 rounded-2xl px-3.5 py-3.5 text-xs font-semibold"
+                style={{ backgroundColor: 'var(--ios-fill)' }}
+                title="Duplicate as a new preset"
+              >
+                <CopyPlus className="h-4 w-4" />
+                <span className="hidden sm:inline">Save Copy</span>
+              </button>
+            </div>
+          </section>
+
+          {/* Section 1: START */}
+          <section>
+            <h2
+              className="mb-1.5 px-3 text-xs font-semibold uppercase tracking-wider"
+              style={{ color: 'var(--ios-label-secondary)' }}
+            >
+              1 · Start Phase
+            </h2>
+            <div className="ios-card overflow-hidden">
+              <button
+                id="row-prep-duration"
+                type="button"
+                onClick={() => setDurationSlot('prep')}
+                className="ios-press ios-row-divider flex w-full items-center justify-between px-4 py-3.5 text-left"
+              >
+                <div>
+                  <div className="text-sm font-medium">Start Duration</div>
+                  <div
+                    className="text-xs"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    Opening phase before Start Bell
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <span
+                    className="tabular-clock"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    {preset.prepSeconds === 0
+                      ? 'Off'
+                      : formatClock(preset.prepSeconds)}
+                  </span>
+                  <ChevronRight
+                    className="h-4 w-4"
+                    style={{ color: 'var(--ios-label-tertiary)' }}
+                  />
+                </div>
+              </button>
+
+              <button
+                id="row-start-bell"
+                type="button"
+                onClick={() => setBellSlot('startBell')}
+                className="ios-press flex w-full items-center justify-between px-4 py-3.5 text-left"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Bell
+                    className="h-4 w-4"
+                    style={{ color: 'var(--ios-amber)' }}
+                  />
+                  <span className="text-sm font-medium">Start Bell</span>
+                </div>
+                <div className="flex items-center gap-1.5 text-sm">
+                  <span style={{ color: 'var(--ios-label-secondary)' }}>
+                    {formatBellSummary(preset.startBell)}
+                  </span>
+                  <ChevronRight
+                    className="h-4 w-4"
+                    style={{ color: 'var(--ios-label-tertiary)' }}
+                  />
+                </div>
+              </button>
+            </div>
+          </section>
+
+          {/* Section 2: (PHASE 1 + PHASE 2) * REPEAT */}
+          <section>
+            <div className="mb-1.5 flex items-center justify-between px-3">
+              <h2
+                className="text-xs font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--ios-label-secondary)' }}
+              >
+                2 · Repeating Cycle: (Phase 1 + Phase 2) * Repeat
+              </h2>
+            </div>
+
+            <div className="ios-card overflow-hidden">
+              {/* Phase 1 Label + Duration */}
+              <div className="ios-row-divider flex items-center justify-between gap-2 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <div
+                    className="text-[11px] font-semibold uppercase tracking-wider"
+                    style={{ color: 'var(--ios-tint)' }}
+                  >
+                    Phase 1
+                  </div>
+                  <input
+                    id="interval1-label-input"
+                    type="text"
+                    value={preset.interval1Label}
+                    onChange={(e) =>
+                      onUpdatePreset((p) => ({
+                        ...p,
+                        interval1Label: e.target.value,
+                      }))
+                    }
+                    placeholder="Phase 1"
+                    className="w-full bg-transparent text-sm font-medium focus:outline-none"
+                  />
+                </div>
+                <button
+                  id="row-interval1-duration"
+                  type="button"
+                  onClick={() => setDurationSlot('interval1')}
+                  className="ios-press rounded-xl px-3 py-1.5 text-sm font-semibold tabular-clock"
+                  style={{ backgroundColor: 'var(--ios-fill)' }}
+                >
+                  {formatClock(preset.interval1Seconds)}
+                </button>
+              </div>
+
+              <button
+                id="row-interval1-bell"
+                type="button"
+                onClick={() => setBellSlot('interval1Bell')}
+                className="ios-press ios-row-divider flex w-full items-center justify-between px-4 py-3 text-left"
+              >
+                <span
+                  className="text-xs font-medium"
+                  style={{ color: 'var(--ios-label-secondary)' }}
+                >
+                  Phase 1 End Bell
+                </span>
+                <div className="flex items-center gap-1.5 text-xs font-medium">
+                  <span>{formatBellSummary(preset.interval1Bell)}</span>
+                  <ChevronRight
+                    className="h-4 w-4"
+                    style={{ color: 'var(--ios-label-tertiary)' }}
+                  />
+                </div>
+              </button>
+
+              {/* Phase 2 Label + Duration */}
+              <div className="ios-row-divider flex items-center justify-between gap-2 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <div
+                    className="text-[11px] font-semibold uppercase tracking-wider"
+                    style={{ color: 'var(--ios-green)' }}
+                  >
+                    Phase 2 (00:00 to skip)
+                  </div>
+                  <input
+                    id="interval2-label-input"
+                    type="text"
+                    value={preset.interval2Label}
+                    onChange={(e) =>
+                      onUpdatePreset((p) => ({
+                        ...p,
+                        interval2Label: e.target.value,
+                      }))
+                    }
+                    placeholder="Phase 2"
+                    className="w-full bg-transparent text-sm font-medium focus:outline-none"
+                  />
+                </div>
+                <button
+                  id="row-interval2-duration"
+                  type="button"
+                  onClick={() => setDurationSlot('interval2')}
+                  className="ios-press rounded-xl px-3 py-1.5 text-sm font-semibold tabular-clock"
+                  style={{ backgroundColor: 'var(--ios-fill)' }}
+                >
+                  {preset.interval2Seconds === 0
+                    ? 'Skipped'
+                    : formatClock(preset.interval2Seconds)}
+                </button>
+              </div>
+
+              {preset.interval2Seconds > 0 && (
+                <button
+                  id="row-interval2-bell"
+                  type="button"
+                  onClick={() => setBellSlot('interval2Bell')}
+                  className="ios-press ios-row-divider flex w-full items-center justify-between px-4 py-3 text-left"
+                >
+                  <span
+                    className="text-xs font-medium"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    Phase 2 End Bell
+                  </span>
+                  <div className="flex items-center gap-1.5 text-xs font-medium">
+                    <span>{formatBellSummary(preset.interval2Bell)}</span>
+                    <ChevronRight
+                      className="h-4 w-4"
+                      style={{ color: 'var(--ios-label-tertiary)' }}
+                    />
+                  </div>
+                </button>
+              )}
+
+              {/* Repeat Count Stepper */}
+              <div className="ios-row-divider flex items-center justify-between px-4 py-3.5">
+                <div className="flex items-center gap-2.5">
+                  <Repeat
+                    className="h-4 w-4"
+                    style={{ color: 'var(--ios-tint)' }}
+                  />
+                  <div>
+                    <div className="text-sm font-medium">Repeat Cycles</div>
+                    <div
+                      className="text-xs"
+                      style={{ color: 'var(--ios-label-secondary)' }}
+                    >
+                      Number of (Phase 1 + Phase 2) loops
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    id="repeat-minus-btn"
+                    type="button"
+                    onClick={() =>
+                      onUpdatePreset((p) => ({
+                        ...p,
+                        repeatCount: Math.max(1, p.repeatCount - 1),
+                      }))
+                    }
+                    className="ios-press flex h-8 w-8 items-center justify-center rounded-full"
+                    style={{ backgroundColor: 'var(--ios-fill)' }}
+                    aria-label="Decrease repeat count"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <span
+                    id="repeat-count-readout"
+                    className="tabular-clock min-w-[2.5rem] text-center text-base font-bold"
+                  >
+                    *{preset.repeatCount}
+                  </span>
+                  <button
+                    id="repeat-plus-btn"
+                    type="button"
+                    onClick={() =>
+                      onUpdatePreset((p) => ({
+                        ...p,
+                        repeatCount: Math.min(99, p.repeatCount + 1),
+                      }))
+                    }
+                    className="ios-press flex h-8 w-8 items-center justify-center rounded-full"
+                    style={{ backgroundColor: 'var(--ios-fill)' }}
+                    aria-label="Increase repeat count"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Smart Final Bell Toggle */}
+              <div className="flex items-center justify-between px-4 py-3.5">
+                <div className="pr-3">
+                  <div className="text-sm font-medium">Clean Final Transition</div>
+                  <div
+                    className="text-xs"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    Skip last phase bell when End Duration is 0
+                  </div>
+                </div>
+                <button
+                  id="toggle-suppress-final-bell"
+                  type="button"
+                  role="switch"
+                  aria-checked={preset.suppressFinalIntervalBell}
+                  onClick={() =>
+                    onUpdatePreset((p) => ({
+                      ...p,
+                      suppressFinalIntervalBell: !p.suppressFinalIntervalBell,
+                    }))
+                  }
+                  className="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors"
+                  style={{
+                    backgroundColor: preset.suppressFinalIntervalBell
+                      ? 'var(--ios-green)'
+                      : 'var(--ios-fill)',
+                  }}
+                >
+                  <span
+                    className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+                      preset.suppressFinalIntervalBell
+                        ? 'translate-x-5.5'
+                        : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Section 3: END */}
+          <section>
+            <h2
+              className="mb-1.5 px-3 text-xs font-semibold uppercase tracking-wider"
+              style={{ color: 'var(--ios-label-secondary)' }}
+            >
+              3 · End Phase
+            </h2>
+            <div className="ios-card overflow-hidden">
+              <button
+                id="row-cooldown-duration"
+                type="button"
+                onClick={() => setDurationSlot('cooldown')}
+                className="ios-press ios-row-divider flex w-full items-center justify-between px-4 py-3.5 text-left"
+              >
+                <div>
+                  <div className="text-sm font-medium">End Duration</div>
+                  <div
+                    className="text-xs"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    Closing duration before Ending Bell
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <span
+                    className="tabular-clock"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    {preset.coolDownSeconds === 0
+                      ? 'Off'
+                      : formatClock(preset.coolDownSeconds)}
+                  </span>
+                  <ChevronRight
+                    className="h-4 w-4"
+                    style={{ color: 'var(--ios-label-tertiary)' }}
+                  />
+                </div>
+              </button>
+
+              <button
+                id="row-end-bell"
+                type="button"
+                onClick={() => setBellSlot('endBell')}
+                className="ios-press flex w-full items-center justify-between px-4 py-3.5 text-left"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Sparkles
+                    className="h-4 w-4"
+                    style={{ color: 'var(--ios-amber)' }}
+                  />
+                  <span className="text-sm font-medium">Ending Bell</span>
+                </div>
+                <div className="flex items-center gap-1.5 text-sm">
+                  <span style={{ color: 'var(--ios-label-secondary)' }}>
+                    {formatBellSummary(preset.endBell)}
+                  </span>
+                  <ChevronRight
+                    className="h-4 w-4"
+                    style={{ color: 'var(--ios-label-tertiary)' }}
+                  />
+                </div>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Modals / Bottom Sheets for Custom Mode */}
+      {bellSlot && (
+        <BellPickerSheet
+          title={
+            bellSlot === 'startBell'
+              ? 'Start Bell'
+              : bellSlot === 'interval1Bell'
+                ? `${preset.interval1Label || 'Phase 1'} End Bell`
+                : bellSlot === 'interval2Bell'
+                  ? `${preset.interval2Label || 'Phase 2'} End Bell`
+                  : 'Ending Bell'
+          }
+          cue={preset[bellSlot]}
+          volume={settings.volume}
+          hapticsEnabled={settings.hapticsEnabled}
+          onChange={(nextCue) =>
+            onUpdatePreset((p) => ({ ...p, [bellSlot]: nextCue }))
+          }
+          onClose={() => setBellSlot(null)}
+        />
+      )}
+
+      {durationSlot === 'prep' && (
+        <DurationPickerSheet
+          title="Start Duration"
+          subtitle="Opening phase before Start Bell"
+          seconds={preset.prepSeconds}
+          allowZero
+          maxMinutes={30}
+          quickPresetsSeconds={[0, 10, 30, 60, 80, 120]}
+          onChange={(sec) => onUpdatePreset((p) => ({ ...p, prepSeconds: sec }))}
+          onClose={() => setDurationSlot(null)}
+        />
+      )}
+
+      {durationSlot === 'interval1' && (
+        <DurationPickerSheet
+          title={preset.interval1Label || 'Phase 1 Duration'}
+          subtitle="First phase inside each repeat cycle"
+          seconds={preset.interval1Seconds}
+          quickPresetsSeconds={[
+            60,
+            5 * 60,
+            10 * 60,
+            15 * 60,
+            20 * 60,
+            25 * 60,
+            30 * 60,
+            45 * 60,
+          ]}
+          onChange={(sec) =>
+            onUpdatePreset((p) => ({ ...p, interval1Seconds: sec }))
+          }
+          onClose={() => setDurationSlot(null)}
+        />
+      )}
+
+      {durationSlot === 'interval2' && (
+        <DurationPickerSheet
+          title={preset.interval2Label || 'Phase 2 Duration'}
+          subtitle="Set to Off (00:00) for single-phase repeats"
+          seconds={preset.interval2Seconds}
+          allowZero
+          quickPresetsSeconds={[0, 20, 30, 60, 3 * 60, 5 * 60, 10 * 60]}
+          onChange={(sec) =>
+            onUpdatePreset((p) => ({ ...p, interval2Seconds: sec }))
+          }
+          onClose={() => setDurationSlot(null)}
+        />
+      )}
+
+      {durationSlot === 'cooldown' && (
+        <DurationPickerSheet
+          title="End Duration"
+          subtitle="Closing phase before Ending Bell"
+          seconds={preset.coolDownSeconds}
+          allowZero
+          maxMinutes={30}
+          quickPresetsSeconds={[0, 15, 30, 60, 120, 300]}
+          onChange={(sec) =>
+            onUpdatePreset((p) => ({ ...p, coolDownSeconds: sec }))
+          }
+          onClose={() => setDurationSlot(null)}
+        />
+      )}
+    </div>
+  )
+}

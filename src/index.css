@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+:root {
+  --ios-bg: #f2f2f7;
+  --ios-card: #ffffff;
+  --ios-card-elevated: #ffffff;
+  --ios-fill: rgba(120, 120, 128, 0.12);
+  --ios-fill-secondary: rgba(120, 120, 128, 0.08);
+  --ios-separator: rgba(60, 60, 67, 0.13);
+  --ios-label: #1c1c1e;
+  --ios-label-secondary: rgba(60, 60, 67, 0.66);
+  --ios-label-tertiary: rgba(60, 60, 67, 0.42);
+  --ios-tint: #007aff;
+  --ios-amber: #c87d20;
+  --ios-amber-soft: rgba(200, 125, 32, 0.13);
+  --ios-green: #34c759;
+  --ios-danger: #ff3b30;
+  --ios-glass: rgba(249, 249, 251, 0.82);
+  color-scheme: light;
+}
+
+.dark {
+  --ios-bg: #000000;
+  --ios-card: #1c1c1e;
+  --ios-card-elevated: #2c2c2e;
+  --ios-fill: rgba(120, 120, 128, 0.24);
+  --ios-fill-secondary: rgba(120, 120, 128, 0.16);
+  --ios-separator: rgba(84, 84, 88, 0.48);
+  --ios-label: #f5f5f7;
+  --ios-label-secondary: rgba(235, 235, 245, 0.64);
+  --ios-label-tertiary: rgba(235, 235, 245, 0.38);
+  --ios-tint: #0a84ff;
+  --ios-amber: #f5b041;
+  --ios-amber-soft: rgba(245, 176, 65, 0.16);
+  --ios-green: #30d158;
+  --ios-danger: #ff453a;
+  --ios-glass: rgba(24, 24, 26, 0.8);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--ios-bg);
+  color: var(--ios-label);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "Helvetica Neue", Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior-y: none;
+}
+
+.ios-glass {
+  background-color: var(--ios-glass);
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+}
+
+.ios-card {
+  background-color: rgba(255, 255, 255, 0.82);
+  backdrop-filter: saturate(165%) blur(16px);
+  -webkit-backdrop-filter: saturate(165%) blur(16px);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.dark .ios-card {
+  background-color: rgba(28, 28, 32, 0.78);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.09);
+}
+
+.ios-row-divider {
+  border-bottom: 0.5px solid var(--ios-separator);
+}
+
+.ios-press {
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease,
+    background-color 140ms ease;
+}
+
+.ios-press:active {
+  transform: scale(0.975);
+  opacity: 0.88;
+}
+
+.tabular-clock {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
