@@ -28,11 +28,9 @@ export const DEFAULT_BELL_SETTINGS: {
 export function formatCompactUnitDuration(totalSeconds: number): string {
   const safe = Math.max(0, Math.round(totalSeconds))
   if (safe === 0) return '0s'
-  const h = Math.floor(safe / 3600)
-  const m = Math.floor((safe % 3600) / 60)
+  const m = Math.floor(safe / 60)
   const s = safe % 60
   let out = ''
-  if (h > 0) out += `${h}h`
   if (m > 0) out += `${m}m`
   if (s > 0) out += `${s}s`
   return out || '0s'

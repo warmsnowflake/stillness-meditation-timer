@@ -18,7 +18,7 @@ export function DurationPickerSheet({
   seconds,
   allowZero = false,
   quickPresetsSeconds,
-  maxMinutes = 180,
+  maxMinutes = 60,
   onChange,
   onClose,
 }: DurationPickerSheetProps) {

@@ -224,22 +224,16 @@ export function collectDueBells(
 
 export function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.ceil(totalSeconds))
-  const hours = Math.floor(safe / 3600)
-  const mins = Math.floor((safe % 3600) / 60)
+  const mins = Math.floor(safe / 60)
   const secs = safe % 60
-  if (hours > 0) {
-    return `${hours}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-  }
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
 }
 
 export function formatHumanDuration(totalSeconds: number): string {
   const safe = Math.max(0, Math.round(totalSeconds))
-  const h = Math.floor(safe / 3600)
-  const m = Math.floor((safe % 3600) / 60)
+  const m = Math.floor(safe / 60)
   const s = safe % 60
   const parts: string[] = []
-  if (h > 0) parts.push(`${h}h`)
   if (m > 0) parts.push(`${m}m`)
   if (s > 0 || parts.length === 0) parts.push(`${s}s`)
   return parts.join(' ')
