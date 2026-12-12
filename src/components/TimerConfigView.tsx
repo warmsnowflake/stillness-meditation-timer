@@ -319,63 +319,104 @@ export function TimerConfigView({
                 </div>
               </button>
 
-              {/* Phase 2 Label + Duration */}
-              <div className="ios-row-divider flex items-center justify-between gap-2 px-4 py-3">
-                <div className="min-w-0 flex-1">
+              {/* Include Phase 2 Switch + Phase 2 Settings */}
+              <div className="ios-row-divider flex items-center justify-between px-4 py-3.5">
+                <div className="pr-3">
+                  <div className="text-sm font-medium">Include Phase 2</div>
                   <div
-                    className="text-[11px] font-semibold uppercase tracking-wider"
-                    style={{ color: 'var(--ios-green)' }}
+                    className="text-xs"
+                    style={{ color: 'var(--ios-label-secondary)' }}
                   >
-                    Phase 2 (00:00 to skip)
+                    {preset.interval2Seconds === 0
+                      ? 'Off — Phase 1 only (Phase 2 = 0s)'
+                      : 'Active — alternates Phase 1 and Phase 2'}
                   </div>
-                  <input
-                    id="interval2-label-input"
-                    type="text"
-                    value={preset.interval2Label}
-                    onChange={(e) =>
-                      onUpdatePreset((p) => ({
-                        ...p,
-                        interval2Label: e.target.value,
-                      }))
-                    }
-                    placeholder="Phase 2"
-                    className="w-full bg-transparent text-sm font-medium focus:outline-none"
-                  />
                 </div>
                 <button
-                  id="row-interval2-duration"
+                  id="toggle-enable-phase2"
                   type="button"
-                  onClick={() => setDurationSlot('interval2')}
-                  className="ios-press rounded-xl px-3 py-1.5 text-sm font-semibold tabular-clock"
-                  style={{ backgroundColor: 'var(--ios-fill)' }}
+                  role="switch"
+                  aria-checked={preset.interval2Seconds > 0}
+                  onClick={() =>
+                    onUpdatePreset((p) => ({
+                      ...p,
+                      interval2Seconds: p.interval2Seconds > 0 ? 0 : 20,
+                    }))
+                  }
+                  className="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors"
+                  style={{
+                    backgroundColor:
+                      preset.interval2Seconds > 0
+                        ? 'var(--ios-green)'
+                        : 'var(--ios-fill)',
+                  }}
                 >
-                  {preset.interval2Seconds === 0
-                    ? 'Skipped'
-                    : formatClock(preset.interval2Seconds)}
+                  <span
+                    className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+                      preset.interval2Seconds > 0
+                        ? 'translate-x-5.5'
+                        : 'translate-x-0.5'
+                    }`}
+                  />
                 </button>
               </div>
 
               {preset.interval2Seconds > 0 && (
-                <button
-                  id="row-interval2-bell"
-                  type="button"
-                  onClick={() => setBellSlot('interval2Bell')}
-                  className="ios-press ios-row-divider flex w-full items-center justify-between px-4 py-3 text-left"
-                >
-                  <span
-                    className="text-xs font-medium"
-                    style={{ color: 'var(--ios-label-secondary)' }}
-                  >
-                    Phase 2 End Bell
-                  </span>
-                  <div className="flex items-center gap-1.5 text-xs font-medium">
-                    <span>{formatBellSummary(preset.interval2Bell)}</span>
-                    <ChevronRight
-                      className="h-4 w-4"
-                      style={{ color: 'var(--ios-label-tertiary)' }}
-                    />
+                <>
+                  <div className="ios-row-divider flex items-center justify-between gap-2 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="text-[11px] font-semibold uppercase tracking-wider"
+                        style={{ color: 'var(--ios-green)' }}
+                      >
+                        Phase 2
+                      </div>
+                      <input
+                        id="interval2-label-input"
+                        type="text"
+                        value={preset.interval2Label}
+                        onChange={(e) =>
+                          onUpdatePreset((p) => ({
+                            ...p,
+                            interval2Label: e.target.value,
+                          }))
+                        }
+                        placeholder="Phase 2"
+                        className="w-full bg-transparent text-sm font-medium focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      id="row-interval2-duration"
+                      type="button"
+                      onClick={() => setDurationSlot('interval2')}
+                      className="ios-press rounded-xl px-3 py-1.5 text-sm font-semibold tabular-clock"
+                      style={{ backgroundColor: 'var(--ios-fill)' }}
+                    >
+                      {formatClock(preset.interval2Seconds)}
+                    </button>
                   </div>
-                </button>
+
+                  <button
+                    id="row-interval2-bell"
+                    type="button"
+                    onClick={() => setBellSlot('interval2Bell')}
+                    className="ios-press ios-row-divider flex w-full items-center justify-between px-4 py-3 text-left"
+                  >
+                    <span
+                      className="text-xs font-medium"
+                      style={{ color: 'var(--ios-label-secondary)' }}
+                    >
+                      Phase 2 End Bell
+                    </span>
+                    <div className="flex items-center gap-1.5 text-xs font-medium">
+                      <span>{formatBellSummary(preset.interval2Bell)}</span>
+                      <ChevronRight
+                        className="h-4 w-4"
+                        style={{ color: 'var(--ios-label-tertiary)' }}
+                      />
+                    </div>
+                  </button>
+                </>
               )}
 
               {/* Repeat Count Stepper */}

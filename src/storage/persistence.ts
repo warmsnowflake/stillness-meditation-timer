@@ -5,38 +5,22 @@ import type {
   SessionLogEntry,
 } from '../types/timer'
 
-const STORAGE_KEY = 'stillness_meditation_state_v2'
-export const CURRENT_SCHEMA_VERSION = 2 as const
+const STORAGE_KEY = 'stillness_meditation_state_v3'
+export const CURRENT_SCHEMA_VERSION = 3 as const
 
 export const DEFAULT_PRESETS: MeditationPreset[] = [
   {
     id: 'preset-calc-default',
-    name: 'Phase 1 & Phase 2 Cycle',
+    name: 'Phase 1 Cycle',
     prepSeconds: 80,
     startBell: { sound: 'tibetan-bowl', strikes: 1 },
     interval1Label: 'Phase 1',
     interval1Seconds: 60,
     interval1Bell: { sound: 'tingsha', strikes: 1 },
     interval2Label: 'Phase 2',
-    interval2Seconds: 20,
+    interval2Seconds: 0,
     interval2Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 4,
-    endBell: { sound: 'tibetan-bowl', strikes: 3 },
-    coolDownSeconds: 60,
-    suppressFinalIntervalBell: true,
-  },
-  {
-    id: 'preset-deep-cycle',
-    name: 'Extended Cycle (20m + 5m)*2',
-    prepSeconds: 10,
-    startBell: { sound: 'tibetan-bowl', strikes: 1 },
-    interval1Label: 'Phase 1',
-    interval1Seconds: 20 * 60,
-    interval1Bell: { sound: 'tingsha', strikes: 1 },
-    interval2Label: 'Phase 2',
-    interval2Seconds: 5 * 60,
-    interval2Bell: { sound: 'tibetan-bowl', strikes: 1 },
-    repeatCount: 2,
     endBell: { sound: 'tibetan-bowl', strikes: 3 },
     coolDownSeconds: 60,
     suppressFinalIntervalBell: true,
@@ -58,6 +42,22 @@ export const DEFAULT_PRESETS: MeditationPreset[] = [
     suppressFinalIntervalBell: true,
   },
   {
+    id: 'preset-two-phase-cycle',
+    name: 'Two-Phase Cycle (1m + 20s)*4',
+    prepSeconds: 80,
+    startBell: { sound: 'tibetan-bowl', strikes: 1 },
+    interval1Label: 'Phase 1',
+    interval1Seconds: 60,
+    interval1Bell: { sound: 'tingsha', strikes: 1 },
+    interval2Label: 'Phase 2',
+    interval2Seconds: 20,
+    interval2Bell: { sound: 'tibetan-bowl', strikes: 1 },
+    repeatCount: 4,
+    endBell: { sound: 'tibetan-bowl', strikes: 3 },
+    coolDownSeconds: 60,
+    suppressFinalIntervalBell: true,
+  },
+  {
     id: 'preset-quick-demo',
     name: 'Quick Bell Demo',
     prepSeconds: 3,
@@ -66,7 +66,7 @@ export const DEFAULT_PRESETS: MeditationPreset[] = [
     interval1Seconds: 10,
     interval1Bell: { sound: 'tingsha', strikes: 1 },
     interval2Label: 'Phase 2',
-    interval2Seconds: 5,
+    interval2Seconds: 0,
     interval2Bell: { sound: 'zen-woodblock', strikes: 2 },
     repeatCount: 2,
     endBell: { sound: 'temple-gong', strikes: 2 },
@@ -78,7 +78,7 @@ export const DEFAULT_PRESETS: MeditationPreset[] = [
 export const DEFAULT_SETTINGS: AppSettings = {
   volume: 0.85,
   theme: 'system',
-  season: 'auto',
+  season: 'autumn',
   hapticsEnabled: true,
   keepAwake: true,
 }

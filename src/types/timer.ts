@@ -88,7 +88,7 @@ export interface AppSettings {
 }
 
 export interface PersistedAppState {
-  schemaVersion: 1 | 2
+  schemaVersion: 1 | 2 | 3
   activePresetId: string
   presets: MeditationPreset[]
   logs: SessionLogEntry[]

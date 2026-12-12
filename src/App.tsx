@@ -30,12 +30,12 @@ import type {
 type ActiveTab = 'timer' | 'presets' | 'journal'
 
 const SEASON_CYCLE: SeasonMode[] = [
-  'auto',
-  'water',
+  'autumn',
   'winter',
+  'water',
   'spring',
   'summer',
-  'autumn',
+  'auto',
   'off',
 ]
 
@@ -131,7 +131,7 @@ export function App() {
       interval1Seconds: 60,
       interval1Bell: { sound: 'tingsha', strikes: 1 },
       interval2Label: 'Phase 2',
-      interval2Seconds: 20,
+      interval2Seconds: 0,
       interval2Bell: { sound: 'tibetan-bowl', strikes: 1 },
       repeatCount: 4,
       endBell: { sound: 'tibetan-bowl', strikes: 3 },

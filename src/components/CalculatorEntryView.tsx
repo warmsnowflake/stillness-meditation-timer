@@ -24,10 +24,10 @@ interface CalculatorEntryViewProps {
 }
 
 const EXAMPLE_FORMULAS = [
-  '1m20s + (1m + 20s)*4 + 1m',
-  '10s + (15m + 5m)*2 + 1m',
-  '(5m + 1m)*4',
+  '1m20s + (1m)*4 + 1m',
+  '(5m)*4',
   '20m',
+  '1m20s + (1m + 20s)*4 + 1m',
 ]
 
 export function CalculatorEntryView({
@@ -42,19 +42,49 @@ export function CalculatorEntryView({
     presetId: preset.id,
     text: canonicalFromPreset,
   }))
+  const [savedPhase2Sec, setSavedPhase2Sec] = useState<number>(20)
 
   // Automatically sync input text when user switches to a different saved routine
   const expression =
     draft.presetId === preset.id ? draft.text : canonicalFromPreset
 
   const parsed = parseCalculatorFormula(expression)
+  const hasPhase2 = parsed.ok
+    ? parsed.value.interval2Seconds > 0
+    : preset.interval2Seconds > 0
 
   const handleExpressionChange = (nextText: string) => {
     setDraft({ presetId: preset.id, text: nextText })
     const res = parseCalculatorFormula(nextText)
     if (res.ok) {
+      if (res.value.interval2Seconds > 0) {
+        setSavedPhase2Sec(res.value.interval2Seconds)
+      }
       onUpdatePreset((prev) => applyFormulaWithDefaultBells(prev, res.value))
     }
+  }
+
+  const handleSetPhaseCount = (twoPhases: boolean) => {
+    const base = parsed.ok
+      ? parsed.value
+      : {
+          prepSeconds: preset.prepSeconds,
+          interval1Seconds: preset.interval1Seconds,
+          interval2Seconds: preset.interval2Seconds,
+          repeatCount: preset.repeatCount,
+          coolDownSeconds: preset.coolDownSeconds,
+          totalSeconds: 0,
+        }
+    const nextP2 = twoPhases ? Math.max(5, savedPhase2Sec || 20) : 0
+    const nextPreset = applyFormulaWithDefaultBells(preset, {
+      ...base,
+      interval2Seconds: nextP2,
+    })
+    onUpdatePreset(() => nextPreset)
+    setDraft({
+      presetId: preset.id,
+      text: presetToCalculatorFormula(nextPreset),
+    })
   }
 
   const appendToken = (token: string) => {
@@ -118,6 +148,41 @@ export function CalculatorEntryView({
           </div>
         </div>
 
+        {/* 1-Phase (Default) vs 2-Phase Quick Selector */}
+        <div
+          className="mt-2.5 grid grid-cols-2 gap-1 rounded-xl p-1 text-xs font-semibold"
+          style={{ backgroundColor: 'var(--ios-fill)' }}
+        >
+          <button
+            id="calc-phase-mode-1"
+            type="button"
+            onClick={() => handleSetPhaseCount(false)}
+            className="ios-press rounded-lg py-1.5 transition-all"
+            style={{
+              backgroundColor: !hasPhase2 ? 'var(--ios-card)' : 'transparent',
+              color: !hasPhase2
+                ? 'var(--ios-label)'
+                : 'var(--ios-label-secondary)',
+            }}
+          >
+            Phase 1 Only
+          </button>
+          <button
+            id="calc-phase-mode-2"
+            type="button"
+            onClick={() => handleSetPhaseCount(true)}
+            className="ios-press rounded-lg py-1.5 transition-all"
+            style={{
+              backgroundColor: hasPhase2 ? 'var(--ios-card)' : 'transparent',
+              color: hasPhase2
+                ? 'var(--ios-label)'
+                : 'var(--ios-label-secondary)',
+            }}
+          >
+            Phase 1 + Phase 2
+          </button>
+        </div>
+
         {/* Formula Input Display */}
         <div
           className="mt-2.5 rounded-2xl px-3.5 py-3"
@@ -131,7 +196,7 @@ export function CalculatorEntryView({
             type="text"
             value={expression}
             onChange={(e) => handleExpressionChange(e.target.value)}
-            placeholder="1m20s + (1m + 20s)*4 + 1m"
+            placeholder="1m20s + (1m)*4 + 1m"
             spellCheck={false}
             autoComplete="off"
             className="tabular-clock w-full bg-transparent text-right text-xl sm:text-2xl font-bold tracking-tight focus:outline-none"
@@ -164,7 +229,7 @@ export function CalculatorEntryView({
                 Phase 1: {formatCompactUnitDuration(parsed.value.interval1Seconds)}
                 {parsed.value.interval2Seconds > 0
                   ? ` + Phase 2: ${formatCompactUnitDuration(parsed.value.interval2Seconds)}`
-                  : ''}
+                  : ' (Phase 2: 0s)'}
                 {parsed.value.repeatCount > 1 && (
                   <span style={{ color: 'var(--ios-tint)' }}>
                     {' '}
