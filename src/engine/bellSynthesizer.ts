@@ -1,4 +1,9 @@
-import type { BellCue, BellSoundId } from '../types/timer'
+import type {
+  BellCue,
+  BellSoundId,
+  MeditationPreset,
+  TimelineSegment,
+} from '../types/timer'
 
 export interface BellInstrumentMeta {
   id: BellSoundId
@@ -52,10 +57,6 @@ interface PartialSpec {
   decay: number
 }
 
-/**
- * Voiced specifically so fundamental + overtones project loudly and clearly
- * through iPhone micro-speakers (400 Hz – 2600 Hz sweet spot) as well as headphones.
- */
 const INSTRUMENT_PARTIALS: Record<Exclude<BellSoundId, 'silent'>, PartialSpec[]> = {
   'tibetan-bowl': [
     { freq: 293.66, gain: 0.45, decay: 4.6 },
@@ -91,17 +92,12 @@ const INSTRUMENT_PARTIALS: Record<Exclude<BellSoundId, 'silent'>, PartialSpec[]>
   ],
 }
 
-function encodeMonoWavBlobUrl(samples: Float32Array, sampleRate: number): string {
-  const numSamples = samples.length
-  const buffer = new ArrayBuffer(44 + numSamples * 2)
-  const view = new DataView(buffer)
-
+function writeWavHeader(view: DataView, numSamples: number, sampleRate: number): void {
   const writeStr = (offset: number, str: string) => {
     for (let i = 0; i < str.length; i += 1) {
       view.setUint8(offset + i, str.charCodeAt(i))
     }
   }
-
   writeStr(0, 'RIFF')
   view.setUint32(4, 36 + numSamples * 2, true)
   writeStr(8, 'WAVE')
@@ -115,25 +111,16 @@ function encodeMonoWavBlobUrl(samples: Float32Array, sampleRate: number): string
   view.setUint16(34, 16, true)
   writeStr(36, 'data')
   view.setUint32(40, numSamples * 2, true)
-
-  for (let i = 0; i < numSamples; i += 1) {
-    const clamped = Math.max(-1, Math.min(1, samples[i]))
-    view.setInt16(
-      44 + i * 2,
-      clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff,
-      true,
-    )
-  }
-
-  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }))
 }
 
-function synthesizeWavUrl(sound: Exclude<BellSoundId, 'silent'>): string {
-  const sampleRate = 22050
+function synthesizeInstrumentPcm(
+  sound: Exclude<BellSoundId, 'silent'>,
+  sampleRate: number,
+): Int16Array {
   const partials = INSTRUMENT_PARTIALS[sound]
   const durationSec = sound === 'zen-woodblock' ? 0.55 : 4.8
   const totalSamples = Math.floor(sampleRate * durationSec)
-  const samples = new Float32Array(totalSamples)
+  const floatBuf = new Float32Array(totalSamples)
   const attackSec =
     sound === 'crystal-bowl' ? 0.04 : sound === 'zen-woodblock' ? 0.003 : 0.01
 
@@ -148,226 +135,407 @@ function synthesizeWavUrl(sound: Exclude<BellSoundId, 'silent'>): string {
           ? (t / attackSec) * p.gain
           : p.gain * Math.exp((-4.2 * (t - attackSec)) / p.decay)
       const freq =
-        sound === 'zen-woodblock' ? p.freq * (1 - 0.14 * Math.min(1, t / 0.09)) : p.freq
+        sound === 'zen-woodblock'
+          ? p.freq * (1 - 0.14 * Math.min(1, t / 0.09))
+          : p.freq
       val += Math.sin(2 * Math.PI * freq * t) * env
     }
-    // Add crisp mallet strike click in first 12ms for speaker presence
     if (t < 0.012) {
       val += Math.sin(2 * Math.PI * 1680 * t) * (1 - t / 0.012) * 0.25
     }
-    samples[i] = val
+    floatBuf[i] = val
     const abs = Math.abs(val)
     if (abs > peak) peak = abs
   }
 
-  // Normalize to -0.7 dBFS (0.92) so iPhone speakers project loudly and cleanly
-  const norm = 0.92 / peak
+  const norm = (0.92 / peak) * 0x7fff
+  const pcm = new Int16Array(totalSamples)
   for (let i = 0; i < totalSamples; i += 1) {
-    samples[i] *= norm
+    pcm[i] = Math.max(-32767, Math.min(32767, Math.round(floatBuf[i] * norm)))
   }
-
-  return encodeMonoWavBlobUrl(samples, sampleRate)
+  return pcm
 }
 
-function createSilentKeepAliveWavUrl(): string {
-  const sampleRate = 8000
-  const samples = new Float32Array(sampleRate) // 1 second near-zero PCM
-  for (let i = 0; i < samples.length; i += 1) {
-    samples[i] = (i % 2 === 0 ? 1 : -1) * 0.00005
+export interface ScheduledStrike {
+  timeSec: number
+  sound: Exclude<BellSoundId, 'silent'>
+}
+
+/**
+ * Extracts every single bell strike timestamp across the entire session timeline
+ * so all chimes can be baked directly into a single uninterrupted foreground-priority
+ * iOS Media Playback audio track (plays reliably even when the iPhone screen locks!).
+ */
+export function extractSessionStrikes(
+  segments: TimelineSegment[],
+  preset: MeditationPreset,
+): ScheduledStrike[] {
+  const strikes: ScheduledStrike[] = []
+
+  const pushCueAt = (baseSec: number, cue: BellCue) => {
+    if (cue.sound === 'silent') return
+    const spacing = cue.sound === 'zen-woodblock' ? 0.65 : 2.1
+    for (let s = 0; s < cue.strikes; s += 1) {
+      strikes.push({
+        timeSec: baseSec + s * spacing,
+        sound: cue.sound,
+      })
+    }
   }
-  return encodeMonoWavBlobUrl(samples, sampleRate)
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i]
+    if (seg.onEnterBell) {
+      pushCueAt(seg.startOffsetMs / 1000, seg.onEnterBell)
+    }
+
+    if (seg.onCompleteBell) {
+      const endSec = seg.endOffsetMs / 1000
+      const isVeryEndWithoutEndPhase =
+        i === segments.length - 1 &&
+        !preset.suppressFinalIntervalBell &&
+        preset.coolDownSeconds === 0
+
+      if (isVeryEndWithoutEndPhase) {
+        const finalIntervalCue =
+          preset.interval2Seconds > 0 ? preset.interval2Bell : preset.interval1Bell
+        pushCueAt(endSec, finalIntervalCue)
+        const gap =
+          finalIntervalCue.sound === 'zen-woodblock' ? 0.65 : 2.1
+        const offset = Math.max(1.35, finalIntervalCue.strikes * gap * 0.75)
+        pushCueAt(endSec + offset, seg.onCompleteBell)
+      } else {
+        pushCueAt(endSec, seg.onCompleteBell)
+      }
+    }
+  }
+
+  return strikes
 }
 
 interface NavigatorWithAudioSession extends Navigator {
   audioSession?: {
-    type: 'auto' | 'playback' | 'transient' | 'transient-solo' | 'ambient' | 'play-and-record'
+    type:
+      | 'auto'
+      | 'playback'
+      | 'transient'
+      | 'transient-solo'
+      | 'ambient'
+      | 'play-and-record'
   }
 }
 
-class IOSFirstBellEngine {
-  private wavUrls = new Map<Exclude<BellSoundId, 'silent'>, string>()
-  private keepAliveAudio: HTMLAudioElement | null = null
-  private keepAliveUrl: string | null = null
-  private audioPool: HTMLAudioElement[] = []
-  private poolCursor = 0
-  private poolBlessed = false
-  private pendingTimers = new Set<number>()
-  private ctx: AudioContext | null = null
-  private ctxKeepAliveOsc: OscillatorNode | null = null
+export interface SessionMediaCallbacks {
+  onTimeUpdate?: (elapsedMs: number) => void
+  onRemotePlay?: () => void
+  onRemotePause?: () => void
+  onRemoteSkip?: () => void
+}
 
-  private setIOSPlaybackSession(): void {
+class HighPriorityIOSBellEngine {
+  private pcmCache = new Map<string, Int16Array>()
+  private previewUrls = new Map<Exclude<BellSoundId, 'silent'>, string>()
+  private previewPool: HTMLAudioElement[] = []
+  private previewCursor = 0
+  private pendingPreviewTimers = new Set<number>()
+
+  /** Persistent DOM-attached <audio> element for high-priority iOS background/lock-screen playback */
+  private sessionAudioEl: HTMLAudioElement | null = null
+  private sessionBlobUrl: string | null = null
+  private sessionCallbacks: SessionMediaCallbacks = {}
+
+  private setIOSPlaybackPriority(): void {
     if (typeof navigator === 'undefined') return
     const nav = navigator as NavigatorWithAudioSession
     if (nav.audioSession) {
       try {
-        // Forces iOS 17+/18+ Safari & Home Screen PWA to play even when Silent Switch is ON
         nav.audioSession.type = 'playback'
       } catch {
-        // Ignore if unsupported browser
+        // Ignore on unsupported browsers
       }
     }
   }
 
-  private getWavUrl(sound: Exclude<BellSoundId, 'silent'>): string {
-    let url = this.wavUrls.get(sound)
+  private getInstrumentPcm(
+    sound: Exclude<BellSoundId, 'silent'>,
+    sampleRate: number,
+  ): Int16Array {
+    const key = `${sound}@${sampleRate}`
+    let pcm = this.pcmCache.get(key)
+    if (!pcm) {
+      pcm = synthesizeInstrumentPcm(sound, sampleRate)
+      this.pcmCache.set(key, pcm)
+    }
+    return pcm
+  }
+
+  private getPreviewWavUrl(sound: Exclude<BellSoundId, 'silent'>): string {
+    let url = this.previewUrls.get(sound)
     if (!url) {
-      url = synthesizeWavUrl(sound)
-      this.wavUrls.set(sound, url)
+      const sampleRate = 22050
+      const pcm = this.getInstrumentPcm(sound, sampleRate)
+      const buf = new ArrayBuffer(44 + pcm.length * 2)
+      writeWavHeader(new DataView(buf), pcm.length, sampleRate)
+      new Int16Array(buf, 44, pcm.length).set(pcm)
+      url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
+      this.previewUrls.set(sound, url)
     }
     return url
   }
 
-  private ensureKeepAliveUrl(): string {
-    if (!this.keepAliveUrl) {
-      this.keepAliveUrl = createSilentKeepAliveWavUrl()
+  private ensureSessionAudioElement(): HTMLAudioElement | null {
+    if (typeof document === 'undefined') return null
+    if (!this.sessionAudioEl) {
+      const el = document.createElement('audio')
+      el.id = 'stillness-foreground-session-audio'
+      el.setAttribute('playsinline', 'true')
+      el.preload = 'auto'
+      el.style.display = 'none'
+      el.addEventListener('timeupdate', () => {
+        this.sessionCallbacks.onTimeUpdate?.(el.currentTime * 1000)
+      })
+      document.body.appendChild(el)
+      this.sessionAudioEl = el
     }
-    return this.keepAliveUrl
+    return this.sessionAudioEl
   }
 
-  private ensurePool(): HTMLAudioElement[] {
-    if (this.audioPool.length === 0 && typeof window !== 'undefined') {
-      for (let i = 0; i < 4; i += 1) {
+  private ensurePreviewPool(): HTMLAudioElement[] {
+    if (this.previewPool.length === 0 && typeof document !== 'undefined') {
+      for (let i = 0; i < 3; i += 1) {
         const el = new Audio()
         el.setAttribute('playsinline', 'true')
         el.preload = 'auto'
-        this.audioPool.push(el)
+        this.previewPool.push(el)
       }
     }
-    return this.audioPool
+    return this.previewPool
   }
 
-  private prewarmAllWavs(): void {
-    const sounds: Exclude<BellSoundId, 'silent'>[] = [
-      'tibetan-bowl',
-      'temple-gong',
-      'crystal-bowl',
-      'tingsha',
-      'zen-woodblock',
-    ]
-    for (const s of sounds) {
-      this.getWavUrl(s)
-    }
+  public unlock(): void {
+    if (typeof window === 'undefined') return
+    this.setIOSPlaybackPriority()
+    this.ensureSessionAudioElement()
+    this.ensurePreviewPool()
   }
 
   /**
-   * Call synchronously inside user tap handler ("Begin Session", "Ring", "Test Bowl").
-   * Unlocks iOS HTML5 Media Playback pool + Web Audio route and keeps the session alive.
+   * Synthesizes a single continuous foreground-priority WAV track containing all
+   * scheduled chimes + an anti-sleep -72 dBFS sub-audible carrier, starts playback
+   * synchronously inside the user's tap, and registers iOS Lock Screen MediaSession
+   * ("Now Playing") so chimes ALWAYS play even after the iPhone screen turns off!
    */
-  public unlock(keepSessionAlive = false): void {
+  public startSessionTrack(
+    segments: TimelineSegment[],
+    preset: MeditationPreset,
+    volume: number,
+    callbacks: SessionMediaCallbacks,
+  ): void {
     if (typeof window === 'undefined') return
-    this.setIOSPlaybackSession()
-    this.prewarmAllWavs()
-    const silentUrl = this.ensureKeepAliveUrl()
+    this.setIOSPlaybackPriority()
+    this.sessionCallbacks = callbacks
 
-    // Bless all 4 reusable <audio> channels inside the synchronous user gesture
-    const pool = this.ensurePool()
-    if (!this.poolBlessed) {
-      this.poolBlessed = true
-      for (const el of pool) {
-        if (el.paused) {
-          el.src = silentUrl
-          el.volume = 0.01
-          void el
-            .play()
-            .then(() => {
-              if (el.src === silentUrl) {
-                el.pause()
-                el.currentTime = 0
-              }
-            })
-            .catch((err: unknown) => {
-              if ((err as { name?: string })?.name !== 'AbortError') {
-                this.poolBlessed = false
-              }
-            })
-        }
+    const audioEl = this.ensureSessionAudioElement()
+    if (!audioEl) return
+
+    const sessionDurationSec =
+      segments.length > 0 ? segments[segments.length - 1].endOffsetMs / 1000 : 60
+    const strikes = extractSessionStrikes(segments, preset)
+
+    let maxAudioSec = sessionDurationSec + 1
+    for (const st of strikes) {
+      const tail = st.sound === 'zen-woodblock' ? 0.8 : 5.0
+      if (st.timeSec + tail > maxAudioSec) {
+        maxAudioSec = st.timeSec + tail
       }
     }
 
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext
-    if (AudioCtx) {
-      if (!this.ctx) this.ctx = new AudioCtx()
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume()
+    // Choose sample rate to keep full harmonic clarity (< 2.7 kHz) and compact RAM (< 55 MB)
+    const sampleRate =
+      maxAudioSec <= 1200 ? 16000 : maxAudioSec <= 2700 ? 11025 : 8000
+    const totalSamples = Math.ceil(maxAudioSec * sampleRate)
+    const buffer = new ArrayBuffer(44 + totalSamples * 2)
+    writeWavHeader(new DataView(buffer), totalSamples, sampleRate)
+    const pcm = new Int16Array(buffer, 44, totalSamples)
+
+    // Fill fast 1-sec blocks of -72 dBFS (amplitude ±8) smooth 32 Hz carrier so iOS
+    // mediaserverd never detects digital all-zero silence and never drops audio wake priority.
+    const carrierSec = new Int16Array(sampleRate)
+    for (let i = 0; i < sampleRate; i += 1) {
+      carrierSec[i] = Math.round(Math.sin((2 * Math.PI * 32 * i) / sampleRate) * 8)
+    }
+    for (let offset = 0; offset < totalSamples; offset += sampleRate) {
+      const remaining = totalSamples - offset
+      if (remaining >= sampleRate) {
+        pcm.set(carrierSec, offset)
+      } else {
+        pcm.set(carrierSec.subarray(0, remaining), offset)
       }
     }
 
-    if (keepSessionAlive) {
-      this.startKeepAlive()
+    // Mix every scheduled chime strike at its exact sample timestamp
+    for (const st of strikes) {
+      const instPcm = this.getInstrumentPcm(st.sound, sampleRate)
+      const startIdx = Math.max(0, Math.floor(st.timeSec * sampleRate))
+      const endIdx = Math.min(totalSamples, startIdx + instPcm.length)
+      for (let idx = startIdx; idx < endIdx; idx += 1) {
+        const mixed = pcm[idx] + instPcm[idx - startIdx]
+        pcm[idx] = mixed > 32767 ? 32767 : mixed < -32767 ? -32767 : mixed
+      }
     }
-  }
 
-  public startKeepAlive(): void {
-    if (typeof window === 'undefined') return
-    this.setIOSPlaybackSession()
-    const silentUrl = this.ensureKeepAliveUrl()
-    if (!this.keepAliveAudio) {
-      const audio = new Audio(silentUrl)
-      audio.loop = true
-      audio.volume = 0.01
-      audio.setAttribute('playsinline', 'true')
-      this.keepAliveAudio = audio
+    if (this.sessionBlobUrl) {
+      URL.revokeObjectURL(this.sessionBlobUrl)
     }
-    void this.keepAliveAudio.play().catch(() => {
-      // Ignored if called outside user gesture
+    this.sessionBlobUrl = URL.createObjectURL(
+      new Blob([buffer], { type: 'audio/wav' }),
+    )
+
+    audioEl.pause()
+    audioEl.src = this.sessionBlobUrl
+    audioEl.volume = Math.max(0.05, Math.min(1, volume))
+    audioEl.currentTime = 0
+    void audioEl.play().catch(() => {
+      // Fallback if autoplay blocked
     })
 
-    // Also keep AudioContext hardware clock active with an inaudible oscillator
-    if (this.ctx && !this.ctxKeepAliveOsc) {
-      try {
-        const osc = this.ctx.createOscillator()
-        const gain = this.ctx.createGain()
-        osc.frequency.value = 40
-        gain.gain.value = 0.00001
-        osc.connect(gain)
-        gain.connect(this.ctx.destination)
-        osc.start()
-        this.ctxKeepAliveOsc = osc
-      } catch {
-        // Ignore if context closed
-      }
+    this.configureMediaSession(preset.name, 'Phase 1', sessionDurationSec, 0, 'playing')
+  }
+
+  public setSessionVolume(volume: number): void {
+    if (this.sessionAudioEl) {
+      this.sessionAudioEl.volume = Math.max(0.05, Math.min(1, volume))
     }
   }
 
-  public stopKeepAlive(): void {
-    if (this.keepAliveAudio) {
-      try {
-        this.keepAliveAudio.pause()
-        this.keepAliveAudio.currentTime = 0
-      } catch {
-        // Ignore pause errors
-      }
+  public pauseSessionTrack(): void {
+    if (this.sessionAudioEl && !this.sessionAudioEl.paused) {
+      this.sessionAudioEl.pause()
     }
-    if (this.ctxKeepAliveOsc) {
-      try {
-        this.ctxKeepAliveOsc.stop()
-        this.ctxKeepAliveOsc.disconnect()
-      } catch {
-        // Ignore stop errors
+    this.updateMediaPlaybackState('paused')
+  }
+
+  public resumeSessionTrack(): void {
+    this.setIOSPlaybackPriority()
+    if (this.sessionAudioEl && this.sessionAudioEl.paused) {
+      void this.sessionAudioEl.play().catch(() => {})
+    }
+    this.updateMediaPlaybackState('playing')
+  }
+
+  public seekSessionTrack(targetSeconds: number): void {
+    if (!this.sessionAudioEl) return
+    try {
+      this.sessionAudioEl.currentTime = Math.max(0, targetSeconds)
+      if (this.sessionAudioEl.paused) {
+        void this.sessionAudioEl.play().catch(() => {})
       }
-      this.ctxKeepAliveOsc = null
+    } catch {
+      // Ignore seek before metadata ready
     }
   }
 
-  public stopAll(): void {
-    for (const timerId of this.pendingTimers) {
-      window.clearTimeout(timerId)
-    }
-    this.pendingTimers.clear()
+  /** Returns current hardware audio playback position in ms, or null if inactive */
+  public getSessionElapsedMs(): number | null {
+    if (!this.sessionAudioEl || !this.sessionBlobUrl) return null
+    if (Number.isNaN(this.sessionAudioEl.currentTime)) return null
+    return this.sessionAudioEl.currentTime * 1000
+  }
 
-    for (const player of this.audioPool) {
+  public stopSessionTrack(): void {
+    if (this.sessionAudioEl) {
       try {
-        player.pause()
-        player.currentTime = 0
+        this.sessionAudioEl.pause()
+        this.sessionAudioEl.removeAttribute('src')
+        this.sessionAudioEl.load()
       } catch {
         // Ignore cleanup errors
       }
     }
+    if (this.sessionBlobUrl) {
+      URL.revokeObjectURL(this.sessionBlobUrl)
+      this.sessionBlobUrl = null
+    }
+    this.clearMediaSession()
   }
 
+  public configureMediaSession(
+    title: string,
+    phaseLabel: string,
+    durationSec: number,
+    positionSec: number,
+    state: MediaSessionPlaybackState,
+  ): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
+    try {
+      if (typeof MediaMetadata !== 'undefined') {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title,
+          artist: `Stillness · ${phaseLabel}`,
+          album: 'Meditation Timer',
+        })
+      }
+      navigator.mediaSession.playbackState = state
+      navigator.mediaSession.setActionHandler('play', () => {
+        this.sessionCallbacks.onRemotePlay?.()
+      })
+      navigator.mediaSession.setActionHandler('pause', () => {
+        this.sessionCallbacks.onRemotePause?.()
+      })
+      navigator.mediaSession.setActionHandler('nexttrack', () => {
+        this.sessionCallbacks.onRemoteSkip?.()
+      })
+      if (typeof navigator.mediaSession.setPositionState === 'function' && durationSec > 0) {
+        navigator.mediaSession.setPositionState({
+          duration: Math.max(1, durationSec),
+          playbackRate: 1,
+          position: Math.max(0, Math.min(durationSec, positionSec)),
+        })
+      }
+    } catch {
+      // Ignore partial MediaSession support
+    }
+  }
+
+  private updateMediaPlaybackState(state: MediaSessionPlaybackState): void {
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.playbackState = state
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  private clearMediaSession(): void {
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.playbackState = 'none'
+        navigator.mediaSession.setActionHandler('play', null)
+        navigator.mediaSession.setActionHandler('pause', null)
+        navigator.mediaSession.setActionHandler('nexttrack', null)
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  public stopAll(): void {
+    for (const id of this.pendingPreviewTimers) {
+      window.clearTimeout(id)
+    }
+    this.pendingPreviewTimers.clear()
+    for (const el of this.previewPool) {
+      try {
+        el.pause()
+        el.currentTime = 0
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  /** Used for instant Bell Picker previews, Test Bowl, and manual Strike Bell */
   public playCue(
     cue: BellCue,
     volume = 0.85,
@@ -379,100 +547,45 @@ class IOSFirstBellEngine {
       return
     }
     const sound = cue.sound
-    this.setIOSPlaybackSession()
+    this.setIOSPlaybackPriority()
 
     const spacingSec = sound === 'zen-woodblock' ? 0.65 : 2.1
     for (let strike = 0; strike < cue.strikes; strike += 1) {
       const delayMs = Math.round((initialDelaySec + strike * spacingSec) * 1000)
       if (delayMs <= 0) {
-        this.triggerSingleStrike(sound, volume)
+        this.playPreviewStrike(sound, volume)
       } else {
         const id = window.setTimeout(() => {
-          this.pendingTimers.delete(id)
-          this.triggerSingleStrike(sound, volume)
+          this.pendingPreviewTimers.delete(id)
+          this.playPreviewStrike(sound, volume)
         }, delayMs)
-        this.pendingTimers.add(id)
+        this.pendingPreviewTimers.add(id)
       }
     }
   }
 
-  public playCueSequence(
-    cues: BellCue[],
-    volume = 0.85,
-    onHaptic?: () => void,
-  ): void {
-    let offsetSec = 0
-    for (const cue of cues) {
-      this.playCue(cue, volume, offsetSec === 0 ? onHaptic : undefined, offsetSec)
-      const spacing = cue.sound === 'zen-woodblock' ? 0.65 : 2.1
-      offsetSec += Math.max(1.3, cue.strikes * spacing * 0.75)
-    }
-  }
-
-  private triggerSingleStrike(
+  private playPreviewStrike(
     sound: Exclude<BellSoundId, 'silent'>,
     volume: number,
   ): void {
-    const url = this.getWavUrl(sound)
-    const clampedVol = Math.max(0.05, Math.min(1, volume))
-    const pool = this.ensurePool()
-
-    // Use next pre-blessed HTMLAudioElement channel from pool
-    const player = pool[this.poolCursor % pool.length]
-    this.poolCursor = (this.poolCursor + 1) % pool.length
-
-    if (player) {
-      try {
-        player.pause()
-        player.src = url
-        player.currentTime = 0
-        player.volume = clampedVol
-        void player.play().catch(() => {
-          this.playWebAudioFallback(sound, clampedVol)
-        })
-        return
-      } catch {
-        // Fall through to Web Audio fallback
-      }
-    }
-
-    this.playWebAudioFallback(sound, clampedVol)
-  }
-
-  private playWebAudioFallback(
-    sound: Exclude<BellSoundId, 'silent'>,
-    volume: number,
-  ): void {
-    if (!this.ctx) return
-    const run = () => {
-      if (!this.ctx) return
-      const now = this.ctx.currentTime
-      const master = this.ctx.createGain()
-      master.gain.setValueAtTime(volume * 0.75, now)
-      master.connect(this.ctx.destination)
-      for (const p of INSTRUMENT_PARTIALS[sound]) {
-        const osc = this.ctx.createOscillator()
-        const env = this.ctx.createGain()
-        osc.type = 'sine'
-        osc.frequency.setValueAtTime(p.freq, now)
-        env.gain.setValueAtTime(0.0001, now)
-        env.gain.linearRampToValueAtTime(p.gain * 0.4, now + 0.012)
-        env.gain.exponentialRampToValueAtTime(0.0001, now + p.decay)
-        osc.connect(env)
-        env.connect(master)
-        osc.start(now)
-        osc.stop(now + p.decay + 0.05)
-      }
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().then(run)
-    } else {
-      run()
+    const url = this.getPreviewWavUrl(sound)
+    const pool = this.ensurePreviewPool()
+    const player = pool[this.previewCursor % pool.length]
+    this.previewCursor = (this.previewCursor + 1) % pool.length
+    if (!player) return
+    try {
+      player.pause()
+      player.src = url
+      player.currentTime = 0
+      player.volume = Math.max(0.05, Math.min(1, volume))
+      void player.play().catch(() => {})
+    } catch {
+      // Ignore preview playback errors
     }
   }
 }
 
-export const bellEngine = new IOSFirstBellEngine()
+export const bellEngine = new HighPriorityIOSBellEngine()
 
 export function getBellName(id: BellSoundId): string {
   return BELL_INSTRUMENTS.find((b) => b.id === id)?.name ?? 'Bell'

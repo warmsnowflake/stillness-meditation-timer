@@ -3,13 +3,11 @@ import { bellEngine } from '../engine/bellSynthesizer'
 import { triggerHapticCue, wakeLockAdapter } from '../engine/platformAdapters'
 import {
   buildSessionTimeline,
-  collectDueBells,
   resolveTimelinePosition,
   type TimelineSnapshot,
 } from '../engine/timeline'
 import type {
   AppSettings,
-  BellCue,
   MeditationPreset,
   SessionLogEntry,
 } from '../types/timer'
@@ -40,23 +38,16 @@ export function useMeditationSession({
 
   const anchorTimeRef = useRef<number>(0)
   const accumulatedMsRef = useRef<number>(0)
-  const lastBellCheckMsRef = useRef<number>(-1)
-  const rafIdRef = useRef<number | null>(null)
+  const lastSegmentIdRef = useRef<string>('')
 
   const snapshot: TimelineSnapshot = useMemo(
     () => resolveTimelinePosition(segments, elapsedMs),
     [segments, elapsedMs],
   )
 
-  const playBells = useCallback(
-    (cues: BellCue[]) => {
-      if (cues.length === 0) return
-      bellEngine.playCueSequence(cues, settings.volume, () =>
-        triggerHapticCue(settings.hapticsEnabled, [40]),
-      )
-    },
-    [settings.volume, settings.hapticsEnabled],
-  )
+  useEffect(() => {
+    bellEngine.setSessionVolume(settings.volume)
+  }, [settings.volume])
 
   const recordRun = useCallback(
     (actualElapsedMs: number, note?: string) => {
@@ -85,137 +76,193 @@ export function useMeditationSession({
     [loggedCurrentRun, onRecordSession, effectivePreset, segments],
   )
 
-  useEffect(() => {
-    if (status !== 'running') {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current)
-        rafIdRef.current = null
-      }
-      return
-    }
+  const computeCurrentElapsedMs = useCallback((): number => {
+    const wallElapsed =
+      accumulatedMsRef.current + (performance.now() - anchorTimeRef.current)
+    const audioElapsed = bellEngine.getSessionElapsedMs()
 
-    const tick = () => {
-      const now = performance.now()
-      const currentElapsed = accumulatedMsRef.current + (now - anchorTimeRef.current)
+    if (audioElapsed !== null && audioElapsed > 0) {
+      // Re-anchor wall clock if screen lock or tab suspension caused >250ms drift
+      if (Math.abs(audioElapsed - wallElapsed) > 250) {
+        accumulatedMsRef.current = audioElapsed
+        anchorTimeRef.current = performance.now()
+        return audioElapsed
+      }
+    }
+    return wallElapsed
+  }, [])
+
+  const syncElapsedAndCompletion = useCallback(
+    (candidateMs?: number) => {
       const totalDurationMs =
         segments.length > 0 ? segments[segments.length - 1].endOffsetMs : 0
-
-      const dueBells = collectDueBells(
-        segments,
-        lastBellCheckMsRef.current,
-        currentElapsed,
-        effectivePreset,
-      )
-      if (dueBells.length > 0) {
-        playBells(dueBells)
-      }
-      lastBellCheckMsRef.current = currentElapsed
+      const currentElapsed =
+        candidateMs !== undefined ? candidateMs : computeCurrentElapsedMs()
 
       if (currentElapsed >= totalDurationMs) {
         setElapsedMs(totalDurationMs)
         accumulatedMsRef.current = totalDurationMs
         setStatus('completed')
         setDimmed(false)
-        bellEngine.stopKeepAlive()
+        // Note: Do NOT stopSessionTrack() here so the 3x Ending Bell baked at
+        // totalDurationMs finishes resonating naturally even if screen was locked!
         void wakeLockAdapter.release()
-        return
+        return true
       }
 
       setElapsedMs(currentElapsed)
-      rafIdRef.current = requestAnimationFrame(tick)
-    }
 
-    rafIdRef.current = requestAnimationFrame(tick)
-    return () => {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current)
-        rafIdRef.current = null
+      const snap = resolveTimelinePosition(segments, currentElapsed)
+      if (snap.activeSegment.id !== lastSegmentIdRef.current) {
+        lastSegmentIdRef.current = snap.activeSegment.id
+        const phaseLabel =
+          snap.activeSegment.cycle !== null
+            ? `${snap.activeSegment.label} (${snap.activeSegment.cycle}/${snap.activeSegment.totalCycles})`
+            : snap.activeSegment.label
+        bellEngine.configureMediaSession(
+          effectivePreset.name,
+          phaseLabel,
+          totalDurationMs / 1000,
+          currentElapsed / 1000,
+          'playing',
+        )
+      }
+      return false
+    },
+    [segments, computeCurrentElapsedMs, effectivePreset.name],
+  )
+
+  useEffect(() => {
+    if (status !== 'running') return
+
+    let rafId: number | null = null
+    const tickRaf = () => {
+      const finished = syncElapsedAndCompletion()
+      if (!finished) {
+        rafId = requestAnimationFrame(tickRaf)
       }
     }
-  }, [status, segments, effectivePreset, playBells])
+    rafId = requestAnimationFrame(tickRaf)
+
+    // Backup interval + visibility listener when requestAnimationFrame pauses on screen lock
+    const intervalId = window.setInterval(() => {
+      syncElapsedAndCompletion()
+    }, 1000)
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncElapsedAndCompletion()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [status, syncElapsedAndCompletion])
 
   useEffect(() => {
     return () => {
-      bellEngine.stopKeepAlive()
+      bellEngine.stopSessionTrack()
       void wakeLockAdapter.release()
     }
   }, [])
 
-  const startSession = useCallback(
-    (overridePreset?: MeditationPreset) => {
-      const targetPreset = overridePreset ?? preset
-      const targetSegments = buildSessionTimeline(targetPreset)
-      bellEngine.stopAll()
-      bellEngine.unlock(true)
-
-      // Fire t=0 opening bell synchronously inside the iPhone tap gesture!
-      const openingBells = collectDueBells(targetSegments, -1, 0, targetPreset)
-      if (openingBells.length > 0) {
-        playBells(openingBells)
-      }
-
-      setSessionPreset(targetPreset)
-      accumulatedMsRef.current = 0
-      lastBellCheckMsRef.current = 0
-      anchorTimeRef.current = performance.now()
-      setElapsedMs(0)
-      setDimmed(false)
-      setLoggedCurrentRun(false)
-      setStatus('running')
-      void wakeLockAdapter.acquire(settings.keepAwake)
-    },
-    [preset, settings.keepAwake, playBells],
-  )
-
   const pauseSession = useCallback(() => {
-    if (status !== 'running') return
-    const now = performance.now()
-    accumulatedMsRef.current += now - anchorTimeRef.current
-    setElapsedMs(accumulatedMsRef.current)
-    setStatus('paused')
-    bellEngine.stopKeepAlive()
-    void wakeLockAdapter.release()
-  }, [status])
+    setStatus((prev) => {
+      if (prev !== 'running') return prev
+      const current = computeCurrentElapsedMs()
+      accumulatedMsRef.current = current
+      setElapsedMs(current)
+      bellEngine.pauseSessionTrack()
+      void wakeLockAdapter.release()
+      return 'paused'
+    })
+  }, [computeCurrentElapsedMs])
 
   const resumeSession = useCallback(() => {
-    if (status !== 'paused') return
-    bellEngine.unlock(true)
-    anchorTimeRef.current = performance.now()
-    setStatus('running')
-    void wakeLockAdapter.acquire(settings.keepAwake)
-  }, [status, settings.keepAwake])
+    setStatus((prev) => {
+      if (prev !== 'paused') return prev
+      anchorTimeRef.current = performance.now()
+      bellEngine.resumeSessionTrack()
+      void wakeLockAdapter.acquire(settings.keepAwake)
+      return 'running'
+    })
+  }, [settings.keepAwake])
 
   const skipSegment = useCallback(() => {
     if (status !== 'running' && status !== 'paused') return
-    bellEngine.unlock(true)
     const nextOffsetMs = snapshot.activeSegment.endOffsetMs
-    const dueBells = collectDueBells(
-      segments,
-      lastBellCheckMsRef.current,
-      nextOffsetMs,
-      effectivePreset,
-    )
-    if (dueBells.length > 0) {
-      playBells(dueBells)
-    }
-    lastBellCheckMsRef.current = nextOffsetMs
     accumulatedMsRef.current = nextOffsetMs
     anchorTimeRef.current = performance.now()
+    bellEngine.seekSessionTrack(nextOffsetMs / 1000)
+    triggerHapticCue(settings.hapticsEnabled, [35])
     setElapsedMs(nextOffsetMs)
 
     const totalMs = segments[segments.length - 1]?.endOffsetMs ?? 0
     if (nextOffsetMs >= totalMs) {
       setStatus('completed')
       setDimmed(false)
-      bellEngine.stopKeepAlive()
       void wakeLockAdapter.release()
+    } else if (status === 'paused') {
+      setStatus('running')
+      void wakeLockAdapter.acquire(settings.keepAwake)
     }
-  }, [status, snapshot, segments, effectivePreset, playBells])
+  }, [status, snapshot, segments, settings.hapticsEnabled, settings.keepAwake])
+
+  const startSession = useCallback(
+    (overridePreset?: MeditationPreset) => {
+      const targetPreset = overridePreset ?? preset
+      const targetSegments = buildSessionTimeline(targetPreset)
+
+      bellEngine.stopAll()
+      accumulatedMsRef.current = 0
+      anchorTimeRef.current = performance.now()
+      lastSegmentIdRef.current = ''
+
+      bellEngine.startSessionTrack(targetSegments, targetPreset, settings.volume, {
+        onTimeUpdate: (audioMs) => {
+          const totalMs =
+            targetSegments.length > 0
+              ? targetSegments[targetSegments.length - 1].endOffsetMs
+              : 0
+          if (audioMs >= totalMs) {
+            setElapsedMs(totalMs)
+            accumulatedMsRef.current = totalMs
+            setStatus((cur) => (cur === 'running' ? 'completed' : cur))
+            setDimmed(false)
+          }
+        },
+        onRemotePlay: () => resumeSession(),
+        onRemotePause: () => pauseSession(),
+        onRemoteSkip: () => skipSegment(),
+      })
+
+      triggerHapticCue(settings.hapticsEnabled, [40])
+      setSessionPreset(targetPreset)
+      setElapsedMs(0)
+      setDimmed(false)
+      setLoggedCurrentRun(false)
+      setStatus('running')
+      void wakeLockAdapter.acquire(settings.keepAwake)
+    },
+    [
+      preset,
+      settings.volume,
+      settings.hapticsEnabled,
+      settings.keepAwake,
+      resumeSession,
+      pauseSession,
+      skipSegment,
+    ],
+  )
 
   const finishAndClose = useCallback(
     (savePartial = true, note?: string) => {
       bellEngine.stopAll()
-      bellEngine.stopKeepAlive()
+      bellEngine.stopSessionTrack()
       if (savePartial && (status === 'completed' || elapsedMs >= 10_000)) {
         recordRun(elapsedMs, note)
       }

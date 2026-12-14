@@ -1,31 +1,52 @@
 /**
  * Capacitor-ready Platform Adapters (Wake Lock & Haptics).
- * When wrapping for the Apple App Store with Capacitor, replace the web
- * implementations inside these adapters with `@capacitor-community/keep-awake`
- * and `@capacitor/haptics` without changing any React UI components.
+ * Automatically re-acquires the Screen Wake Lock when returning to visibility
+ * so iOS Safari keeps the screen awake as long as permitted by system settings.
  */
 
 class ScreenWakeAdapter {
   private sentinel: WakeLockSentinel | null = null
+  private desired = false
+  private boundVisibility = false
 
-  public async acquire(enabled: boolean): Promise<boolean> {
-    if (!enabled) {
-      await this.release()
-      return false
-    }
+  private ensureVisibilityListener(): void {
+    if (this.boundVisibility || typeof document === 'undefined') return
+    this.boundVisibility = true
+    document.addEventListener('visibilitychange', () => {
+      if (this.desired && document.visibilityState === 'visible') {
+        void this.requestSentinel()
+      }
+    })
+  }
+
+  private async requestSentinel(): Promise<boolean> {
     if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) {
       return false
     }
     try {
       if (this.sentinel && !this.sentinel.released) return true
       this.sentinel = await navigator.wakeLock.request('screen')
+      this.sentinel.addEventListener('release', () => {
+        this.sentinel = null
+      })
       return true
     } catch {
       return false
     }
   }
 
+  public async acquire(enabled: boolean): Promise<boolean> {
+    this.desired = enabled
+    if (!enabled) {
+      await this.release()
+      return false
+    }
+    this.ensureVisibilityListener()
+    return this.requestSentinel()
+  }
+
   public async release(): Promise<void> {
+    this.desired = false
     if (!this.sentinel) return
     try {
       await this.sentinel.release()
@@ -48,7 +69,7 @@ export function triggerHapticCue(
     try {
       navigator.vibrate(pattern)
     } catch {
-      // Unsupported on desktop/iOS Safari WebKit (works via @capacitor/haptics in native shell)
+      // Unsupported on desktop/iOS Safari WebKit
     }
   }
 }
