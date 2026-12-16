@@ -1,3 +1,4 @@
+import { DEFAULT_BELL_SETTINGS, inferPhaseCount } from '../engine/formulaParser'
 import type {
   AppSettings,
   MeditationPreset,
@@ -5,13 +6,27 @@ import type {
   SessionLogEntry,
 } from '../types/timer'
 
-const STORAGE_KEY = 'stillness_meditation_state_v3'
-export const CURRENT_SCHEMA_VERSION = 3 as const
+/**
+ * Canonical storage keys.
+ * NEVER rename PRIMARY_STATE_KEY on future updates: migrate schemas in-place so
+ * existing users' mindfulness history, streaks, and custom routines never reset!
+ * LOGS_BACKUP_KEY stores an independent schema-agnostic backup of all mindfulness
+ * logs, and LEGACY_STATE_KEYS harvests logs from earlier v1/v2 installs automatically.
+ */
+export const PRIMARY_STATE_KEY = 'stillness_meditation_state_v3'
+export const LOGS_BACKUP_KEY = 'stillness_mindful_logs_backup'
+const LEGACY_STATE_KEYS = [
+  'stillness_meditation_state_v2',
+  'stillness_meditation_state_v1',
+] as const
+
+export const CURRENT_SCHEMA_VERSION = 4 as const
 
 export const DEFAULT_PRESETS: MeditationPreset[] = [
   {
     id: 'preset-calc-default',
     name: 'Phase 1 Cycle',
+    phaseCount: 1,
     prepSeconds: 80,
     startBell: { sound: 'tibetan-bowl', strikes: 1 },
     interval1Label: 'Phase 1',
@@ -19,15 +34,68 @@ export const DEFAULT_PRESETS: MeditationPreset[] = [
     interval1Bell: { sound: 'tingsha', strikes: 1 },
     interval2Label: 'Phase 2',
     interval2Seconds: 0,
-    interval2Bell: { sound: 'tibetan-bowl', strikes: 1 },
+    interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
+    interval3Label: 'Phase 3',
+    interval3Seconds: 0,
+    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
+    interval4Label: 'Phase 4',
+    interval4Seconds: 0,
+    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 4,
     endBell: { sound: 'tibetan-bowl', strikes: 3 },
     coolDownSeconds: 60,
     suppressFinalIntervalBell: true,
   },
   {
+    id: 'preset-anulom-vilom',
+    name: 'Anulom-Vilom (5s / 20s / 10s)',
+    phaseCount: 3,
+    prepSeconds: 5,
+    startBell: { sound: 'tibetan-bowl', strikes: 1 },
+    interval1Label: 'Phase 1',
+    interval1Seconds: 5,
+    interval1Bell: { sound: 'tingsha', strikes: 1 },
+    interval2Label: 'Phase 2',
+    interval2Seconds: 20,
+    interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
+    interval3Label: 'Phase 3',
+    interval3Seconds: 10,
+    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
+    interval4Label: 'Phase 4',
+    interval4Seconds: 0,
+    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
+    repeatCount: 10,
+    endBell: { sound: 'tibetan-bowl', strikes: 3 },
+    coolDownSeconds: 0,
+    suppressFinalIntervalBell: true,
+  },
+  {
+    id: 'preset-box-breathing',
+    name: 'Box Breathing (7s / 7s / 7s / 7s)',
+    phaseCount: 4,
+    prepSeconds: 5,
+    startBell: { sound: 'tibetan-bowl', strikes: 1 },
+    interval1Label: 'Phase 1',
+    interval1Seconds: 7,
+    interval1Bell: { sound: 'tingsha', strikes: 1 },
+    interval2Label: 'Phase 2',
+    interval2Seconds: 7,
+    interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
+    interval3Label: 'Phase 3',
+    interval3Seconds: 7,
+    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
+    interval4Label: 'Phase 4',
+    interval4Seconds: 7,
+    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
+    repeatCount: 10,
+    endBell: { sound: 'tibetan-bowl', strikes: 3 },
+    coolDownSeconds: 0,
+    suppressFinalIntervalBell: true,
+  },
+  {
     id: 'preset-single-phase',
     name: 'Single Focus 25m',
+    phaseCount: 1,
     prepSeconds: 10,
     startBell: { sound: 'temple-gong', strikes: 1 },
     interval1Label: 'Phase 1',
@@ -36,30 +104,21 @@ export const DEFAULT_PRESETS: MeditationPreset[] = [
     interval2Label: 'Phase 2',
     interval2Seconds: 0,
     interval2Bell: { sound: 'silent', strikes: 1 },
+    interval3Label: 'Phase 3',
+    interval3Seconds: 0,
+    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
+    interval4Label: 'Phase 4',
+    interval4Seconds: 0,
+    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 1,
     endBell: { sound: 'temple-gong', strikes: 3 },
     coolDownSeconds: 0,
     suppressFinalIntervalBell: true,
   },
   {
-    id: 'preset-two-phase-cycle',
-    name: 'Two-Phase Cycle (1m + 20s)*4',
-    prepSeconds: 80,
-    startBell: { sound: 'tibetan-bowl', strikes: 1 },
-    interval1Label: 'Phase 1',
-    interval1Seconds: 60,
-    interval1Bell: { sound: 'tingsha', strikes: 1 },
-    interval2Label: 'Phase 2',
-    interval2Seconds: 20,
-    interval2Bell: { sound: 'tibetan-bowl', strikes: 1 },
-    repeatCount: 4,
-    endBell: { sound: 'tibetan-bowl', strikes: 3 },
-    coolDownSeconds: 60,
-    suppressFinalIntervalBell: true,
-  },
-  {
     id: 'preset-quick-demo',
     name: 'Quick Bell Demo',
+    phaseCount: 1,
     prepSeconds: 3,
     startBell: { sound: 'tibetan-bowl', strikes: 1 },
     interval1Label: 'Phase 1',
@@ -68,6 +127,12 @@ export const DEFAULT_PRESETS: MeditationPreset[] = [
     interval2Label: 'Phase 2',
     interval2Seconds: 0,
     interval2Bell: { sound: 'zen-woodblock', strikes: 2 },
+    interval3Label: 'Phase 3',
+    interval3Seconds: 0,
+    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
+    interval4Label: 'Phase 4',
+    interval4Seconds: 0,
+    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 2,
     endBell: { sound: 'temple-gong', strikes: 2 },
     coolDownSeconds: 5,
@@ -83,6 +148,48 @@ export const DEFAULT_SETTINGS: AppSettings = {
   keepAwake: true,
 }
 
+export function normalizePreset(raw: MeditationPreset): MeditationPreset {
+  const phaseCount = inferPhaseCount(raw)
+  return {
+    ...raw,
+    phaseCount,
+    interval1Label: raw.interval1Label || 'Phase 1',
+    interval2Label: raw.interval2Label || 'Phase 2',
+    interval2Seconds: raw.interval2Seconds ?? 0,
+    interval2Bell: raw.interval2Bell ?? DEFAULT_BELL_SETTINGS.interval2Bell,
+    interval3Label: raw.interval3Label || 'Phase 3',
+    interval3Seconds: raw.interval3Seconds ?? 0,
+    interval3Bell: raw.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell,
+    interval4Label: raw.interval4Label || 'Phase 4',
+    interval4Seconds: raw.interval4Seconds ?? 0,
+    interval4Bell: raw.interval4Bell ?? DEFAULT_BELL_SETTINGS.interval4Bell,
+  }
+}
+
+function isValidLogEntry(item: unknown): item is SessionLogEntry {
+  if (!item || typeof item !== 'object') return false
+  const e = item as Partial<SessionLogEntry>
+  return (
+    typeof e.id === 'string' &&
+    typeof e.completedAt === 'string' &&
+    typeof e.actualSeconds === 'number'
+  )
+}
+
+function mergeAndDedupeLogs(logArrays: unknown[][]): SessionLogEntry[] {
+  const byId = new Map<string, SessionLogEntry>()
+  for (const list of logArrays) {
+    for (const item of list) {
+      if (isValidLogEntry(item) && !byId.has(item.id)) {
+        byId.set(item.id, item)
+      }
+    }
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime(),
+  )
+}
+
 export function createInitialState(): PersistedAppState {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -93,37 +200,100 @@ export function createInitialState(): PersistedAppState {
   }
 }
 
-export function loadPersistedState(): PersistedAppState {
-  if (typeof window === 'undefined') return createInitialState()
+export function loadPersistedState(
+  storage: Pick<Storage, 'getItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined,
+): PersistedAppState {
+  if (!storage) return createInitialState()
+
+  const harvestedLogLists: unknown[][] = []
+
+  // 1. Harvest independent mindfulness log backup if present
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return createInitialState()
-    const parsed = JSON.parse(raw) as Partial<PersistedAppState>
-    if (!parsed || !Array.isArray(parsed.presets) || parsed.presets.length === 0) {
-      return createInitialState()
-    }
-    const activeExists = parsed.presets.some((p) => p.id === parsed.activePresetId)
-    return {
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      activePresetId: activeExists
-        ? (parsed.activePresetId as string)
-        : parsed.presets[0].id,
-      presets: parsed.presets,
-      logs: Array.isArray(parsed.logs) ? parsed.logs : [],
-      settings: {
-        ...DEFAULT_SETTINGS,
-        ...(parsed.settings ?? {}),
-      },
+    const backupRaw = storage.getItem(LOGS_BACKUP_KEY)
+    if (backupRaw) {
+      const parsedBackup = JSON.parse(backupRaw) as unknown
+      if (Array.isArray(parsedBackup)) {
+        harvestedLogLists.push(parsedBackup)
+      }
     }
   } catch {
-    return createInitialState()
+    // Ignore corrupt backup JSON
+  }
+
+  // 2. Read primary state + harvest any logs across primary & legacy v1/v2 keys
+  let primaryParsed: Partial<PersistedAppState> | null = null
+  const allStateKeys = [PRIMARY_STATE_KEY, ...LEGACY_STATE_KEYS]
+  for (const key of allStateKeys) {
+    try {
+      const raw = storage.getItem(key)
+      if (!raw) continue
+      const candidate = JSON.parse(raw) as Partial<PersistedAppState>
+      if (candidate && Array.isArray(candidate.logs)) {
+        harvestedLogLists.push(candidate.logs)
+      }
+      if (
+        !primaryParsed &&
+        candidate &&
+        Array.isArray(candidate.presets) &&
+        candidate.presets.length > 0
+      ) {
+        primaryParsed = candidate
+      }
+    } catch {
+      // Continue checking remaining keys so logs are never lost
+    }
+  }
+
+  const mergedLogs = mergeAndDedupeLogs(harvestedLogLists)
+
+  if (!primaryParsed || !Array.isArray(primaryParsed.presets) || primaryParsed.presets.length === 0) {
+    return {
+      ...createInitialState(),
+      logs: mergedLogs,
+    }
+  }
+
+  // Migrate user's existing presets in-place and append new built-in breathing presets
+  // (Anulom-Vilom & Box Breathing) if missing, without altering activePresetId or user presets!
+  const migratedPresets = primaryParsed.presets.map(normalizePreset)
+  const existingIds = new Set(migratedPresets.map((p) => p.id))
+  for (const builtin of DEFAULT_PRESETS) {
+    if (
+      (builtin.id === 'preset-anulom-vilom' || builtin.id === 'preset-box-breathing') &&
+      !existingIds.has(builtin.id)
+    ) {
+      migratedPresets.push(builtin)
+    }
+  }
+
+  const activeExists = migratedPresets.some((p) => p.id === primaryParsed?.activePresetId)
+
+  return {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    activePresetId: activeExists
+      ? (primaryParsed.activePresetId as string)
+      : migratedPresets[0].id,
+    presets: migratedPresets,
+    logs: mergedLogs,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...(primaryParsed.settings ?? {}),
+    },
   }
 }
 
-export function savePersistedState(state: PersistedAppState): void {
-  if (typeof window === 'undefined') return
+export function savePersistedState(
+  state: PersistedAppState,
+  storage: Pick<Storage, 'setItem'> | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : undefined,
+): void {
+  if (!storage) return
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    storage.setItem(PRIMARY_STATE_KEY, JSON.stringify(state))
+    storage.setItem(LOGS_BACKUP_KEY, JSON.stringify(state.logs))
   } catch {
     // Ignore quota errors in private browsing
   }

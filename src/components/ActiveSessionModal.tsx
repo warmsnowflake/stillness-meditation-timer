@@ -218,9 +218,13 @@ export function ActiveSessionModal({
                 stroke={
                   seg.phase === 'interval2'
                     ? 'var(--ios-green)'
-                    : seg.phase === 'prep'
+                    : seg.phase === 'interval3'
                       ? 'var(--ios-tint)'
-                      : 'var(--ios-amber)'
+                      : seg.phase === 'interval4'
+                        ? '#32ade6'
+                        : seg.phase === 'prep'
+                          ? 'var(--ios-tint)'
+                          : 'var(--ios-amber)'
                 }
                 strokeWidth="10"
                 strokeLinecap="round"

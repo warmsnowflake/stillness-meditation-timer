@@ -1,13 +1,84 @@
-import type { BellCue, MeditationPreset, TimelineSegment } from '../types/timer'
-import { presetToCalculatorFormula } from './formulaParser'
+import type {
+  BellCue,
+  MeditationPreset,
+  SessionPhaseKind,
+  TimelineSegment,
+} from '../types/timer'
+import {
+  DEFAULT_BELL_SETTINGS,
+  inferPhaseCount,
+  presetToCalculatorFormula,
+} from './formulaParser'
+
+export interface ActiveCyclePhase {
+  index: 1 | 2 | 3 | 4
+  kind: SessionPhaseKind
+  label: string
+  durationSeconds: number
+  endBell: BellCue
+}
+
+export function resolveActiveCyclePhases(
+  preset: MeditationPreset,
+): ActiveCyclePhase[] {
+  const count = inferPhaseCount(preset)
+  const phases: ActiveCyclePhase[] = [
+    {
+      index: 1,
+      kind: 'interval1',
+      label: preset.interval1Label.trim() || 'Phase 1',
+      durationSeconds: Math.max(1, Math.floor(preset.interval1Seconds || 60)),
+      endBell: preset.interval1Bell,
+    },
+  ]
+
+  const i2 = Math.max(0, Math.floor(preset.interval2Seconds || 0))
+  if (count >= 2 && i2 > 0) {
+    phases.push({
+      index: 2,
+      kind: 'interval2',
+      label: preset.interval2Label.trim() || 'Phase 2',
+      durationSeconds: i2,
+      endBell: preset.interval2Bell,
+    })
+  }
+
+  const i3 = Math.max(0, Math.floor(preset.interval3Seconds || 0))
+  if (count >= 3 && i3 > 0) {
+    phases.push({
+      index: 3,
+      kind: 'interval3',
+      label: (preset.interval3Label ?? 'Phase 3').trim() || 'Phase 3',
+      durationSeconds: i3,
+      endBell: preset.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell,
+    })
+  }
+
+  const i4 = Math.max(0, Math.floor(preset.interval4Seconds || 0))
+  if (count >= 4 && i4 > 0) {
+    phases.push({
+      index: 4,
+      kind: 'interval4',
+      label: (preset.interval4Label ?? 'Phase 4').trim() || 'Phase 4',
+      durationSeconds: i4,
+      endBell: preset.interval4Bell ?? DEFAULT_BELL_SETTINGS.interval4Bell,
+    })
+  }
+
+  return phases
+}
+
+export function getFinalActivePhaseBell(preset: MeditationPreset): BellCue {
+  const phases = resolveActiveCyclePhases(preset)
+  return phases[phases.length - 1].endBell
+}
 
 export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[] {
   const segments: TimelineSegment[] = []
   const repeats = Math.max(1, Math.min(99, Math.floor(preset.repeatCount || 1)))
-  const i1Duration = Math.max(1, Math.floor(preset.interval1Seconds || 60))
-  const i2Duration = Math.max(0, Math.floor(preset.interval2Seconds || 0))
   const prepDuration = Math.max(0, Math.floor(preset.prepSeconds || 0))
   const coolDuration = Math.max(0, Math.floor(preset.coolDownSeconds || 0))
+  const activePhases = resolveActiveCyclePhases(preset)
 
   let cursorMs = 0
 
@@ -52,55 +123,37 @@ export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[
   for (let cycle = 1; cycle <= repeats; cycle += 1) {
     const isFirstCycle = cycle === 1
     const isLastCycle = cycle === repeats
-    const hasI2 = i2Duration > 0
 
-    let enterI1Bell: BellCue | null
-    if (isFirstCycle) {
-      enterI1Bell = preset.startBell
-    } else if (hasI2) {
-      enterI1Bell = preset.interval2Bell
-    } else {
-      enterI1Bell = preset.interval1Bell
-    }
-
-    const isI1FinalLoopSegment = isLastCycle && !hasI2
-    let completeI1Bell: BellCue | null = null
-    if (isI1FinalLoopSegment && coolDuration === 0) {
-      completeI1Bell = preset.endBell
-    }
-
-    pushSegment(
-      `c${cycle}-i1`,
-      'interval1',
-      preset.interval1Label.trim() || 'Phase 1',
-      i1Duration,
-      cycle,
-      enterI1Bell,
-      completeI1Bell,
-    )
-
-    if (hasI2) {
-      const isI2FinalLoopSegment = isLastCycle
-      let completeI2Bell: BellCue | null = null
-      if (isI2FinalLoopSegment && coolDuration === 0) {
-        completeI2Bell = preset.endBell
+    for (let pIdx = 0; pIdx < activePhases.length; pIdx += 1) {
+      const ph = activePhases[pIdx]
+      let enterBell: BellCue | null
+      if (pIdx === 0) {
+        enterBell = isFirstCycle
+          ? preset.startBell
+          : activePhases[activePhases.length - 1].endBell
+      } else {
+        enterBell = activePhases[pIdx - 1].endBell
       }
 
+      const isFinalLoopSegment =
+        isLastCycle && pIdx === activePhases.length - 1
+      const completeBell =
+        isFinalLoopSegment && coolDuration === 0 ? preset.endBell : null
+
       pushSegment(
-        `c${cycle}-i2`,
-        'interval2',
-        preset.interval2Label.trim() || 'Phase 2',
-        i2Duration,
+        `c${cycle}-i${ph.index}`,
+        ph.kind,
+        ph.label,
+        ph.durationSeconds,
         cycle,
-        preset.interval1Bell,
-        completeI2Bell,
+        enterBell,
+        completeBell,
       )
     }
   }
 
   if (coolDuration > 0) {
-    const enterEndPhaseBell =
-      i2Duration > 0 ? preset.interval2Bell : preset.interval1Bell
+    const enterEndPhaseBell = activePhases[activePhases.length - 1].endBell
     pushSegment(
       'cooldown',
       'cooldown',
@@ -220,9 +273,7 @@ export function collectDueBells(
         !preset.suppressFinalIntervalBell &&
         preset.coolDownSeconds === 0
       if (isVeryEndWithoutEndPhase) {
-        const finalIntervalCue =
-          preset.interval2Seconds > 0 ? preset.interval2Bell : preset.interval1Bell
-        cues.push(finalIntervalCue)
+        cues.push(getFinalActivePhaseBell(preset))
       }
       cues.push(seg.onCompleteBell)
     }

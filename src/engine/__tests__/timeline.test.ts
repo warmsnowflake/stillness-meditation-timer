@@ -36,9 +36,12 @@ describe('Calculator Formula Parser & Serializer', () => {
     if (!res.ok) return
 
     expect(res.value).toEqual({
+      phaseCount: 2,
       prepSeconds: 80,
       interval1Seconds: 60,
       interval2Seconds: 20,
+      interval3Seconds: 0,
+      interval4Seconds: 0,
       repeatCount: 4,
       coolDownSeconds: 60,
       totalSeconds: 80 + (60 + 20) * 4 + 60,
@@ -52,10 +55,41 @@ describe('Calculator Formula Parser & Serializer', () => {
     expect(presetToCalculatorFormula(updated)).toBe('1m20s + (1m + 20s)*4 + 1m')
   })
 
+  it('parses 3-phase Anulom-Vilom (5s + 20s + 10s)*4 and 4-phase Box Breathing (7s + 7s + 7s + 7s)*4', () => {
+    const anulom = parseCalculatorFormula('(5s + 20s + 10s)*4')
+    expect(anulom.ok).toBe(true)
+    if (anulom.ok) {
+      expect(anulom.value.phaseCount).toBe(3)
+      expect(anulom.value.interval1Seconds).toBe(5)
+      expect(anulom.value.interval2Seconds).toBe(20)
+      expect(anulom.value.interval3Seconds).toBe(10)
+      expect(anulom.value.interval4Seconds).toBe(0)
+      expect(anulom.value.totalSeconds).toBe(35 * 4)
+
+      const preset3 = applyFormulaWithDefaultBells(SAMPLE_DUAL_PRESET, anulom.value)
+      expect(presetToCalculatorFormula(preset3)).toBe('(5s + 20s + 10s)*4')
+    }
+
+    const box = parseCalculatorFormula('(7s + 7s + 7s + 7s)*4')
+    expect(box.ok).toBe(true)
+    if (box.ok) {
+      expect(box.value.phaseCount).toBe(4)
+      expect(box.value.interval1Seconds).toBe(7)
+      expect(box.value.interval2Seconds).toBe(7)
+      expect(box.value.interval3Seconds).toBe(7)
+      expect(box.value.interval4Seconds).toBe(7)
+      expect(box.value.totalSeconds).toBe(28 * 4)
+
+      const preset4 = applyFormulaWithDefaultBells(SAMPLE_DUAL_PRESET, box.value)
+      expect(presetToCalculatorFormula(preset4)).toBe('(7s + 7s + 7s + 7s)*4')
+    }
+  })
+
   it('supports single-phase repeats, simple durations, and clear validation errors', () => {
     const loopOnly = parseCalculatorFormula('(5m)*3')
     expect(loopOnly.ok).toBe(true)
     if (loopOnly.ok) {
+      expect(loopOnly.value.phaseCount).toBe(1)
       expect(loopOnly.value.prepSeconds).toBe(0)
       expect(loopOnly.value.interval1Seconds).toBe(300)
       expect(loopOnly.value.interval2Seconds).toBe(0)
@@ -74,7 +108,7 @@ describe('Calculator Formula Parser & Serializer', () => {
   })
 })
 
-describe('Phase 1 & Phase 2 Timeline Engine', () => {
+describe('Multi-Phase Timeline Engine (1 to 4 Phases)', () => {
   it('builds Start -> (Phase 1 -> Phase 2)*4 -> End segments and rings End Bell at finish', () => {
     const segments = buildSessionTimeline(SAMPLE_DUAL_PRESET)
     expect(segments[0].label).toBe('Start Phase')
@@ -91,6 +125,33 @@ describe('Phase 1 & Phase 2 Timeline Engine', () => {
       SAMPLE_DUAL_PRESET,
     )
     expect(finishCues).toEqual([{ sound: 'tibetan-bowl', strikes: 3 }])
+  })
+
+  it('builds 3-phase (5s/20s/10s) and 4-phase (7s/7s/7s/7s) cycles and suppresses only the final phase bell', () => {
+    const parsed4 = parseCalculatorFormula('(7s + 7s + 7s + 7s)*2')
+    expect(parsed4.ok).toBe(true)
+    if (!parsed4.ok) return
+    const boxPreset = applyFormulaWithDefaultBells(SAMPLE_DUAL_PRESET, parsed4.value)
+    const segments = buildSessionTimeline(boxPreset)
+    expect(segments.map((s) => s.id)).toEqual([
+      'c1-i1',
+      'c1-i2',
+      'c1-i3',
+      'c1-i4',
+      'c2-i1',
+      'c2-i2',
+      'c2-i3',
+      'c2-i4',
+    ])
+    expect(computeTotalSessionSeconds(boxPreset)).toBe(56)
+
+    // Transition from c1-i3 -> c1-i4 at 21_000ms rings Phase 3 bell
+    const phase3Bell = collectDueBells(segments, 20_500, 21_000, boxPreset)
+    expect(phase3Bell).toEqual([boxPreset.interval3Bell!])
+
+    // Final end at 56_000ms suppresses c2-i4 interval bell and rings 3x End Bell
+    const endCues = collectDueBells(segments, 55_500, 56_000, boxPreset)
+    expect(endCues).toEqual([{ sound: 'tibetan-bowl', strikes: 3 }])
   })
 
   it('skips Phase 2 cleanly when interval2Seconds is 0', () => {
@@ -118,3 +179,4 @@ describe('Phase 1 & Phase 2 Timeline Engine', () => {
     expect(snap.segmentRemainingMs).toBe(15_000)
   })
 })
+

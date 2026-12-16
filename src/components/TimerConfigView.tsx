@@ -12,13 +12,19 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { getBellName } from '../engine/bellSynthesizer'
+import { DEFAULT_BELL_SETTINGS, inferPhaseCount } from '../engine/formulaParser'
 import {
   computeTotalSessionSeconds,
   formatClock,
   formatHumanDuration,
   formatPresetFormula,
 } from '../engine/timeline'
-import type { AppSettings, BellCue, MeditationPreset } from '../types/timer'
+import type {
+  AppSettings,
+  BellCue,
+  MeditationPreset,
+  PhaseCount,
+} from '../types/timer'
 import { BellPickerSheet } from './BellPickerSheet'
 import { CalculatorEntryView } from './CalculatorEntryView'
 import { DurationPickerSheet } from './DurationPickerSheet'
@@ -32,8 +38,22 @@ interface TimerConfigViewProps {
 }
 
 type EntryMode = 'calculator' | 'custom'
-type ActiveBellSlot = 'startBell' | 'interval1Bell' | 'interval2Bell' | 'endBell' | null
-type ActiveDurationSlot = 'prep' | 'interval1' | 'interval2' | 'cooldown' | null
+type ActiveBellSlot =
+  | 'startBell'
+  | 'interval1Bell'
+  | 'interval2Bell'
+  | 'interval3Bell'
+  | 'interval4Bell'
+  | 'endBell'
+  | null
+type ActiveDurationSlot =
+  | 'prep'
+  | 'interval1'
+  | 'interval2'
+  | 'interval3'
+  | 'interval4'
+  | 'cooldown'
+  | null
 
 function formatBellSummary(cue: BellCue): string {
   if (cue.sound === 'silent') return 'Silent'
@@ -51,7 +71,65 @@ export function TimerConfigView({
   const [bellSlot, setBellSlot] = useState<ActiveBellSlot>(null)
   const [durationSlot, setDurationSlot] = useState<ActiveDurationSlot>(null)
 
+  const phaseCount = inferPhaseCount(preset)
   const totalSeconds = computeTotalSessionSeconds(preset)
+
+  const handleSetCustomPhaseCount = (nextCount: PhaseCount) => {
+    onUpdatePreset((p) => {
+      if (nextCount === 1) {
+        return {
+          ...p,
+          phaseCount: 1,
+          interval2Seconds: 0,
+          interval3Seconds: 0,
+          interval4Seconds: 0,
+        }
+      }
+      if (nextCount === 2) {
+        return {
+          ...p,
+          phaseCount: 2,
+          interval2Seconds: p.interval2Seconds > 0 ? p.interval2Seconds : 20,
+          interval3Seconds: 0,
+          interval4Seconds: 0,
+        }
+      }
+      if (nextCount === 3) {
+        return {
+          ...p,
+          phaseCount: 3,
+          interval1Seconds: 5,
+          interval2Seconds: 20,
+          interval3Label: p.interval3Label || 'Phase 3',
+          interval3Seconds: 10,
+          interval3Bell: p.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell,
+          interval4Seconds: 0,
+        }
+      }
+      return {
+        ...p,
+        phaseCount: 4,
+        interval1Seconds: 7,
+        interval2Seconds: 7,
+        interval3Label: p.interval3Label || 'Phase 3',
+        interval3Seconds: 7,
+        interval3Bell: p.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell,
+        interval4Label: p.interval4Label || 'Phase 4',
+        interval4Seconds: 7,
+        interval4Bell: p.interval4Bell ?? DEFAULT_BELL_SETTINGS.interval4Bell,
+      }
+    })
+  }
+
+  const getCueForSlot = (slot: Exclude<ActiveBellSlot, null>): BellCue => {
+    if (slot === 'interval3Bell') {
+      return preset.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell
+    }
+    if (slot === 'interval4Bell') {
+      return preset.interval4Bell ?? DEFAULT_BELL_SETTINGS.interval4Bell
+    }
+    return preset[slot]
+  }
 
   return (
     <div className="space-y-4 pb-28">
@@ -207,7 +285,7 @@ export function TimerConfigView({
                     className="text-xs"
                     style={{ color: 'var(--ios-label-secondary)' }}
                   >
-                    Opening phase before Start Bell
+                    Opening phase before Cycle 1
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -252,19 +330,63 @@ export function TimerConfigView({
             </div>
           </section>
 
-          {/* Section 2: (PHASE 1 + PHASE 2) * REPEAT */}
+          {/* Section 2: REPEATING PHASES (1 to 4 Phases) */}
           <section>
             <div className="mb-1.5 flex items-center justify-between px-3">
               <h2
                 className="text-xs font-semibold uppercase tracking-wider"
                 style={{ color: 'var(--ios-label-secondary)' }}
               >
-                2 · Repeating Cycle: (Phase 1 + Phase 2) * Repeat
+                2 · Repeating Cycle (1 to 4 Phases)
               </h2>
             </div>
 
             <div className="ios-card overflow-hidden">
-              {/* Phase 1 Label + Duration */}
+              {/* Phases Per Cycle Selector */}
+              <div className="ios-row-divider px-4 py-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-sm font-medium">Phases per Cycle</span>
+                  <span
+                    className="text-xs"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    {phaseCount === 3
+                      ? 'Anulom-Vilom (3)'
+                      : phaseCount === 4
+                        ? 'Box Breathing (4)'
+                        : `${phaseCount} ${phaseCount === 1 ? 'Phase' : 'Phases'}`}
+                  </span>
+                </div>
+                <div
+                  className="grid grid-cols-4 gap-1 rounded-xl p-1 text-xs font-semibold"
+                  style={{ backgroundColor: 'var(--ios-fill)' }}
+                >
+                  {([1, 2, 3, 4] as const).map((cnt) => {
+                    const active = phaseCount === cnt
+                    return (
+                      <button
+                        key={cnt}
+                        id={`custom-phase-count-${cnt}`}
+                        type="button"
+                        onClick={() => handleSetCustomPhaseCount(cnt)}
+                        className="ios-press rounded-lg py-1.5 transition-all"
+                        style={{
+                          backgroundColor: active
+                            ? 'var(--ios-card)'
+                            : 'transparent',
+                          color: active
+                            ? 'var(--ios-label)'
+                            : 'var(--ios-label-secondary)',
+                        }}
+                      >
+                        {cnt} {cnt === 1 ? 'Phase' : 'Phases'}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Phase 1 */}
               <div className="ios-row-divider flex items-center justify-between gap-2 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <div
@@ -319,49 +441,8 @@ export function TimerConfigView({
                 </div>
               </button>
 
-              {/* Include Phase 2 Switch + Phase 2 Settings */}
-              <div className="ios-row-divider flex items-center justify-between px-4 py-3.5">
-                <div className="pr-3">
-                  <div className="text-sm font-medium">Include Phase 2</div>
-                  <div
-                    className="text-xs"
-                    style={{ color: 'var(--ios-label-secondary)' }}
-                  >
-                    {preset.interval2Seconds === 0
-                      ? 'Off — Phase 1 only (Phase 2 = 0s)'
-                      : 'Active — alternates Phase 1 and Phase 2'}
-                  </div>
-                </div>
-                <button
-                  id="toggle-enable-phase2"
-                  type="button"
-                  role="switch"
-                  aria-checked={preset.interval2Seconds > 0}
-                  onClick={() =>
-                    onUpdatePreset((p) => ({
-                      ...p,
-                      interval2Seconds: p.interval2Seconds > 0 ? 0 : 20,
-                    }))
-                  }
-                  className="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors"
-                  style={{
-                    backgroundColor:
-                      preset.interval2Seconds > 0
-                        ? 'var(--ios-green)'
-                        : 'var(--ios-fill)',
-                  }}
-                >
-                  <span
-                    className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
-                      preset.interval2Seconds > 0
-                        ? 'translate-x-5.5'
-                        : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {preset.interval2Seconds > 0 && (
+              {/* Phase 2 */}
+              {phaseCount >= 2 && (
                 <>
                   <div className="ios-row-divider flex items-center justify-between gap-2 px-4 py-3">
                     <div className="min-w-0 flex-1">
@@ -419,6 +500,134 @@ export function TimerConfigView({
                 </>
               )}
 
+              {/* Phase 3 */}
+              {phaseCount >= 3 && (
+                <>
+                  <div className="ios-row-divider flex items-center justify-between gap-2 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="text-[11px] font-semibold uppercase tracking-wider"
+                        style={{ color: 'var(--ios-amber)' }}
+                      >
+                        Phase 3
+                      </div>
+                      <input
+                        id="interval3-label-input"
+                        type="text"
+                        value={preset.interval3Label ?? 'Phase 3'}
+                        onChange={(e) =>
+                          onUpdatePreset((p) => ({
+                            ...p,
+                            interval3Label: e.target.value,
+                          }))
+                        }
+                        placeholder="Phase 3"
+                        className="w-full bg-transparent text-sm font-medium focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      id="row-interval3-duration"
+                      type="button"
+                      onClick={() => setDurationSlot('interval3')}
+                      className="ios-press rounded-xl px-3 py-1.5 text-sm font-semibold tabular-clock"
+                      style={{ backgroundColor: 'var(--ios-fill)' }}
+                    >
+                      {formatClock(preset.interval3Seconds ?? 0)}
+                    </button>
+                  </div>
+
+                  <button
+                    id="row-interval3-bell"
+                    type="button"
+                    onClick={() => setBellSlot('interval3Bell')}
+                    className="ios-press ios-row-divider flex w-full items-center justify-between px-4 py-3 text-left"
+                  >
+                    <span
+                      className="text-xs font-medium"
+                      style={{ color: 'var(--ios-label-secondary)' }}
+                    >
+                      Phase 3 End Bell
+                    </span>
+                    <div className="flex items-center gap-1.5 text-xs font-medium">
+                      <span>
+                        {formatBellSummary(
+                          preset.interval3Bell ??
+                            DEFAULT_BELL_SETTINGS.interval3Bell,
+                        )}
+                      </span>
+                      <ChevronRight
+                        className="h-4 w-4"
+                        style={{ color: 'var(--ios-label-tertiary)' }}
+                      />
+                    </div>
+                  </button>
+                </>
+              )}
+
+              {/* Phase 4 */}
+              {phaseCount >= 4 && (
+                <>
+                  <div className="ios-row-divider flex items-center justify-between gap-2 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="text-[11px] font-semibold uppercase tracking-wider"
+                        style={{ color: 'var(--ios-tint)' }}
+                      >
+                        Phase 4
+                      </div>
+                      <input
+                        id="interval4-label-input"
+                        type="text"
+                        value={preset.interval4Label ?? 'Phase 4'}
+                        onChange={(e) =>
+                          onUpdatePreset((p) => ({
+                            ...p,
+                            interval4Label: e.target.value,
+                          }))
+                        }
+                        placeholder="Phase 4"
+                        className="w-full bg-transparent text-sm font-medium focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      id="row-interval4-duration"
+                      type="button"
+                      onClick={() => setDurationSlot('interval4')}
+                      className="ios-press rounded-xl px-3 py-1.5 text-sm font-semibold tabular-clock"
+                      style={{ backgroundColor: 'var(--ios-fill)' }}
+                    >
+                      {formatClock(preset.interval4Seconds ?? 0)}
+                    </button>
+                  </div>
+
+                  <button
+                    id="row-interval4-bell"
+                    type="button"
+                    onClick={() => setBellSlot('interval4Bell')}
+                    className="ios-press ios-row-divider flex w-full items-center justify-between px-4 py-3 text-left"
+                  >
+                    <span
+                      className="text-xs font-medium"
+                      style={{ color: 'var(--ios-label-secondary)' }}
+                    >
+                      Phase 4 End Bell
+                    </span>
+                    <div className="flex items-center gap-1.5 text-xs font-medium">
+                      <span>
+                        {formatBellSummary(
+                          preset.interval4Bell ??
+                            DEFAULT_BELL_SETTINGS.interval4Bell,
+                        )}
+                      </span>
+                      <ChevronRight
+                        className="h-4 w-4"
+                        style={{ color: 'var(--ios-label-tertiary)' }}
+                      />
+                    </div>
+                  </button>
+                </>
+              )}
+
               {/* Repeat Count Stepper */}
               <div className="ios-row-divider flex items-center justify-between px-4 py-3.5">
                 <div className="flex items-center gap-2.5">
@@ -432,7 +641,7 @@ export function TimerConfigView({
                       className="text-xs"
                       style={{ color: 'var(--ios-label-secondary)' }}
                     >
-                      Number of (Phase 1 + Phase 2) loops
+                      Number of loop repetitions
                     </div>
                   </div>
                 </div>
@@ -596,9 +805,13 @@ export function TimerConfigView({
                 ? `${preset.interval1Label || 'Phase 1'} End Bell`
                 : bellSlot === 'interval2Bell'
                   ? `${preset.interval2Label || 'Phase 2'} End Bell`
-                  : 'Ending Bell'
+                  : bellSlot === 'interval3Bell'
+                    ? `${preset.interval3Label || 'Phase 3'} End Bell`
+                    : bellSlot === 'interval4Bell'
+                      ? `${preset.interval4Label || 'Phase 4'} End Bell`
+                      : 'Ending Bell'
           }
-          cue={preset[bellSlot]}
+          cue={getCueForSlot(bellSlot)}
           volume={settings.volume}
           hapticsEnabled={settings.hapticsEnabled}
           onChange={(nextCue) =>
@@ -611,11 +824,11 @@ export function TimerConfigView({
       {durationSlot === 'prep' && (
         <DurationPickerSheet
           title="Start Duration"
-          subtitle="Opening phase before Start Bell"
+          subtitle="Opening phase before Cycle 1"
           seconds={preset.prepSeconds}
           allowZero
           maxMinutes={30}
-          quickPresetsSeconds={[0, 10, 30, 60, 80, 120]}
+          quickPresetsSeconds={[0, 5, 10, 30, 60, 80]}
           onChange={(sec) => onUpdatePreset((p) => ({ ...p, prepSeconds: sec }))}
           onClose={() => setDurationSlot(null)}
         />
@@ -626,16 +839,7 @@ export function TimerConfigView({
           title={preset.interval1Label || 'Phase 1 Duration'}
           subtitle="First phase inside each repeat cycle"
           seconds={preset.interval1Seconds}
-          quickPresetsSeconds={[
-            60,
-            5 * 60,
-            10 * 60,
-            15 * 60,
-            20 * 60,
-            25 * 60,
-            30 * 60,
-            45 * 60,
-          ]}
+          quickPresetsSeconds={[5, 7, 10, 60, 5 * 60, 15 * 60, 20 * 60, 30 * 60]}
           onChange={(sec) =>
             onUpdatePreset((p) => ({ ...p, interval1Seconds: sec }))
           }
@@ -646,12 +850,40 @@ export function TimerConfigView({
       {durationSlot === 'interval2' && (
         <DurationPickerSheet
           title={preset.interval2Label || 'Phase 2 Duration'}
-          subtitle="Set to Off (00:00) for single-phase repeats"
+          subtitle="Second phase inside each repeat cycle"
           seconds={preset.interval2Seconds}
           allowZero
-          quickPresetsSeconds={[0, 20, 30, 60, 3 * 60, 5 * 60, 10 * 60]}
+          quickPresetsSeconds={[0, 7, 10, 20, 30, 60, 5 * 60]}
           onChange={(sec) =>
             onUpdatePreset((p) => ({ ...p, interval2Seconds: sec }))
+          }
+          onClose={() => setDurationSlot(null)}
+        />
+      )}
+
+      {durationSlot === 'interval3' && (
+        <DurationPickerSheet
+          title={preset.interval3Label || 'Phase 3 Duration'}
+          subtitle="Third phase (e.g. 10s exhale in Anulom-Vilom)"
+          seconds={preset.interval3Seconds ?? 0}
+          allowZero
+          quickPresetsSeconds={[0, 5, 7, 10, 15, 20, 30, 60]}
+          onChange={(sec) =>
+            onUpdatePreset((p) => ({ ...p, interval3Seconds: sec }))
+          }
+          onClose={() => setDurationSlot(null)}
+        />
+      )}
+
+      {durationSlot === 'interval4' && (
+        <DurationPickerSheet
+          title={preset.interval4Label || 'Phase 4 Duration'}
+          subtitle="Fourth phase (e.g. 7s hold in Box Breathing)"
+          seconds={preset.interval4Seconds ?? 0}
+          allowZero
+          quickPresetsSeconds={[0, 5, 7, 10, 15, 20, 30, 60]}
+          onChange={(sec) =>
+            onUpdatePreset((p) => ({ ...p, interval4Seconds: sec }))
           }
           onClose={() => setDurationSlot(null)}
         />

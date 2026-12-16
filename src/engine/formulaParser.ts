@@ -1,9 +1,12 @@
-import type { BellCue, MeditationPreset } from '../types/timer'
+import type { BellCue, MeditationPreset, PhaseCount } from '../types/timer'
 
 export interface ParsedFormulaConfig {
+  phaseCount: PhaseCount
   prepSeconds: number
   interval1Seconds: number
   interval2Seconds: number
+  interval3Seconds: number
+  interval4Seconds: number
   repeatCount: number
   coolDownSeconds: number
   totalSeconds: number
@@ -17,12 +20,31 @@ export const DEFAULT_BELL_SETTINGS: {
   startBell: BellCue
   interval1Bell: BellCue
   interval2Bell: BellCue
+  interval3Bell: BellCue
+  interval4Bell: BellCue
   endBell: BellCue
 } = {
   startBell: { sound: 'tibetan-bowl', strikes: 1 },
   interval1Bell: { sound: 'tingsha', strikes: 1 },
-  interval2Bell: { sound: 'tibetan-bowl', strikes: 1 },
+  interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
+  interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
+  interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
   endBell: { sound: 'tibetan-bowl', strikes: 3 },
+}
+
+export function inferPhaseCount(preset: MeditationPreset): PhaseCount {
+  if (
+    preset.phaseCount === 1 ||
+    preset.phaseCount === 2 ||
+    preset.phaseCount === 3 ||
+    preset.phaseCount === 4
+  ) {
+    return preset.phaseCount
+  }
+  if ((preset.interval4Seconds ?? 0) > 0) return 4
+  if ((preset.interval3Seconds ?? 0) > 0) return 3
+  if (preset.interval2Seconds > 0) return 2
+  return 1
 }
 
 export function formatCompactUnitDuration(totalSeconds: number): string {
@@ -42,18 +64,26 @@ export function presetToCalculatorFormula(preset: MeditationPreset): string {
     parts.push(formatCompactUnitDuration(preset.prepSeconds))
   }
 
-  const p1 = formatCompactUnitDuration(preset.interval1Seconds)
-  const hasP2 = preset.interval2Seconds > 0
-  const p2 = hasP2 ? formatCompactUnitDuration(preset.interval2Seconds) : ''
+  const count = inferPhaseCount(preset)
+  const phaseDurs: number[] = [preset.interval1Seconds]
+  if (count >= 2 && preset.interval2Seconds > 0) {
+    phaseDurs.push(preset.interval2Seconds)
+  }
+  if (count >= 3 && (preset.interval3Seconds ?? 0) > 0) {
+    phaseDurs.push(preset.interval3Seconds ?? 0)
+  }
+  if (count >= 4 && (preset.interval4Seconds ?? 0) > 0) {
+    phaseDurs.push(preset.interval4Seconds ?? 0)
+  }
 
-  if (hasP2) {
-    parts.push(
-      preset.repeatCount > 1 ? `(${p1} + ${p2})*${preset.repeatCount}` : `(${p1} + ${p2})`,
-    )
+  const formattedPhases = phaseDurs.map(formatCompactUnitDuration)
+  if (formattedPhases.length > 1) {
+    const joined = formattedPhases.join(' + ')
+    parts.push(preset.repeatCount > 1 ? `(${joined})*${preset.repeatCount}` : `(${joined})`)
   } else if (preset.repeatCount > 1) {
-    parts.push(`(${p1})*${preset.repeatCount}`)
+    parts.push(`(${formattedPhases[0]})*${preset.repeatCount}`)
   } else {
-    parts.push(p1)
+    parts.push(formattedPhases[0])
   }
 
   if (preset.coolDownSeconds > 0) {
@@ -63,7 +93,6 @@ export function presetToCalculatorFormula(preset: MeditationPreset): string {
   return parts.join(' + ')
 }
 
-/** Parses tokens like "1m20s", "1h5m", "20s", "1.5m", or "1:20" into whole seconds */
 export function parseDurationToken(raw: string): number | null {
   const cleaned = raw.trim().toLowerCase().replace(/\s+/g, '')
   if (!cleaned) return null
@@ -129,8 +158,7 @@ function splitTopLevelPlus(expr: string): string[] | null {
 }
 
 interface LoopTerm {
-  p1: number
-  p2: number
+  phases: number[]
   repeat: number
 }
 
@@ -139,7 +167,6 @@ function parseLoopOrGroupTerm(term: string): LoopTerm | { error: string } {
   let inner = trimmed
   let repeat = 1
 
-  // Support "(...)*4", "4*(...)", "5m*4", "4*5m"
   const suffixMult = trimmed.match(/^(.*)\*\s*(\d+)$/)
   const prefixMult = !suffixMult ? trimmed.match(/^(\d+)\s*\*(.*)$/) : null
 
@@ -158,7 +185,6 @@ function parseLoopOrGroupTerm(term: string): LoopTerm | { error: string } {
   }
 
   if (inner.startsWith('(') && inner.endsWith(')')) {
-    // Verify outer parens enclose the whole inner string
     let depth = 0
     let wrapsAll = true
     for (let i = 0; i < inner.length; i += 1) {
@@ -176,31 +202,24 @@ function parseLoopOrGroupTerm(term: string): LoopTerm | { error: string } {
 
   const subTerms = splitTopLevelPlus(inner)
   if (!subTerms || subTerms.length === 0) {
-    return { error: 'Enter at least one phase duration inside parentheses, e.g. (1m + 20s)*4.' }
+    return { error: 'Enter at least one phase duration inside parentheses.' }
   }
-  if (subTerms.length > 2) {
-    return { error: 'Repeating group supports up to 2 phases: (Phase 1 + Phase 2)*Repeat.' }
-  }
-
-  const p1 = parseDurationToken(subTerms[0])
-  if (p1 === null || p1 <= 0) {
-    return {
-      error: `Invalid Phase 1 duration "${subTerms[0]}" — include m or s (e.g. 1m or 20s).`,
-    }
+  if (subTerms.length > 4) {
+    return { error: 'Repeating group supports up to 4 phases: (P1 + P2 + P3 + P4)*Repeat.' }
   }
 
-  let p2 = 0
-  if (subTerms.length === 2) {
-    const parsedP2 = parseDurationToken(subTerms[1])
-    if (parsedP2 === null || parsedP2 < 0) {
+  const phases: number[] = []
+  for (let idx = 0; idx < subTerms.length; idx += 1) {
+    const parsed = parseDurationToken(subTerms[idx])
+    if (parsed === null || (idx === 0 ? parsed <= 0 : parsed < 0)) {
       return {
-        error: `Invalid Phase 2 duration "${subTerms[1]}" — include m or s (e.g. 20s).`,
+        error: `Invalid Phase ${idx + 1} duration "${subTerms[idx]}" — include m or s.`,
       }
     }
-    p2 = parsedP2
+    phases.push(parsed)
   }
 
-  return { p1, p2, repeat }
+  return { phases, repeat }
 }
 
 export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
@@ -212,7 +231,7 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
   if (!normalized) {
     return {
       ok: false,
-      error: 'Enter a timer formula, e.g. 1m20s + (1m + 20s)*4 + 1m',
+      error: 'Enter a timer formula, e.g. 1m20s + (1m)*4 + 1m',
     }
   }
 
@@ -220,7 +239,7 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
   if (!topTerms) {
     return {
       ok: false,
-      error: 'Check parentheses and + signs — e.g. 1m20s + (1m + 20s)*4 + 1m',
+      error: 'Check parentheses and + signs.',
     }
   }
 
@@ -231,13 +250,16 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
   if (loopIndices.length > 1) {
     return {
       ok: false,
-      error: 'Use one repeating (Phase 1 + Phase 2)*Repeat block per formula.',
+      error: 'Use one repeating (...)*Repeat block per formula.',
     }
   }
 
   let prepSeconds = 0
   let interval1Seconds = 0
   let interval2Seconds = 0
+  let interval3Seconds = 0
+  let interval4Seconds = 0
+  let phaseCount: PhaseCount = 1
   let repeatCount = 1
   let coolDownSeconds = 0
 
@@ -247,8 +269,18 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
     if ('error' in loopParsed) {
       return { ok: false, error: loopParsed.error }
     }
-    interval1Seconds = loopParsed.p1
-    interval2Seconds = loopParsed.p2
+    interval1Seconds = loopParsed.phases[0] ?? 60
+    interval2Seconds = loopParsed.phases[1] ?? 0
+    interval3Seconds = loopParsed.phases[2] ?? 0
+    interval4Seconds = loopParsed.phases[3] ?? 0
+    phaseCount =
+      interval4Seconds > 0
+        ? 4
+        : interval3Seconds > 0
+          ? 3
+          : interval2Seconds > 0
+            ? 2
+            : 1
     repeatCount = loopParsed.repeat
 
     for (let i = 0; i < loopIdx; i += 1) {
@@ -256,7 +288,7 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
       if (d === null) {
         return {
           ok: false,
-          error: `Invalid Start duration "${topTerms[i]}" — add m or s (e.g. 1m20s).`,
+          error: `Invalid Start duration "${topTerms[i]}" — add m or s.`,
         }
       }
       prepSeconds += d
@@ -267,20 +299,19 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
       if (d === null) {
         return {
           ok: false,
-          error: `Invalid End duration "${topTerms[i]}" — add m or s (e.g. 1m).`,
+          error: `Invalid End duration "${topTerms[i]}" — add m or s.`,
         }
       }
       coolDownSeconds += d
     }
   } else {
-    // Plain "+" terms without parentheses or *
     const durations: number[] = []
     for (const term of topTerms) {
       const d = parseDurationToken(term)
       if (d === null) {
         return {
           ok: false,
-          error: `Invalid duration "${term}" — include m or s (e.g. 1m20s, 1m, 20s).`,
+          error: `Invalid duration "${term}" — include m or s.`,
         }
       }
       durations.push(d)
@@ -301,7 +332,7 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
     } else {
       return {
         ok: false,
-        error: 'Wrap repeating phases in parentheses, e.g. 1m20s + (1m + 20s)*4 + 1m.',
+        error: 'Wrap repeating phases in parentheses, e.g. (7s + 7s + 7s + 7s)*4.',
       }
     }
 
@@ -311,16 +342,24 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
   }
 
   const totalSeconds =
-    prepSeconds + (interval1Seconds + interval2Seconds) * repeatCount + coolDownSeconds
+    prepSeconds +
+    (interval1Seconds + interval2Seconds + interval3Seconds + interval4Seconds) *
+      repeatCount +
+    coolDownSeconds
 
   const canonical = presetToCalculatorFormula({
     id: 'preview',
     name: 'Preview',
+    phaseCount,
     prepSeconds,
     interval1Label: 'Phase 1',
     interval1Seconds,
     interval2Label: 'Phase 2',
     interval2Seconds,
+    interval3Label: 'Phase 3',
+    interval3Seconds,
+    interval4Label: 'Phase 4',
+    interval4Seconds,
     repeatCount,
     coolDownSeconds,
     suppressFinalIntervalBell: true,
@@ -330,9 +369,12 @@ export function parseCalculatorFormula(rawFormula: string): FormulaParseResult {
   return {
     ok: true,
     value: {
+      phaseCount,
       prepSeconds,
       interval1Seconds,
       interval2Seconds,
+      interval3Seconds,
+      interval4Seconds,
       repeatCount,
       coolDownSeconds,
       totalSeconds,
@@ -347,11 +389,16 @@ export function applyFormulaWithDefaultBells(
 ): MeditationPreset {
   return {
     ...prev,
+    phaseCount: parsed.phaseCount,
     prepSeconds: parsed.prepSeconds,
     interval1Label: 'Phase 1',
     interval1Seconds: parsed.interval1Seconds,
     interval2Label: 'Phase 2',
     interval2Seconds: parsed.interval2Seconds,
+    interval3Label: 'Phase 3',
+    interval3Seconds: parsed.interval3Seconds,
+    interval4Label: 'Phase 4',
+    interval4Seconds: parsed.interval4Seconds,
     repeatCount: parsed.repeatCount,
     coolDownSeconds: parsed.coolDownSeconds,
     suppressFinalIntervalBell: true,

@@ -4,6 +4,7 @@ import type {
   MeditationPreset,
   TimelineSegment,
 } from '../types/timer'
+import { getFinalActivePhaseBell } from './timeline'
 
 export interface BellInstrumentMeta {
   id: BellSoundId
@@ -197,8 +198,7 @@ export function extractSessionStrikes(
         preset.coolDownSeconds === 0
 
       if (isVeryEndWithoutEndPhase) {
-        const finalIntervalCue =
-          preset.interval2Seconds > 0 ? preset.interval2Bell : preset.interval1Bell
+        const finalIntervalCue = getFinalActivePhaseBell(preset)
         pushCueAt(endSec, finalIntervalCue)
         const gap =
           finalIntervalCue.sound === 'zen-woodblock' ? 0.65 : 2.1
