@@ -3,8 +3,11 @@ import {
   CURRENT_SCHEMA_VERSION,
   LOGS_BACKUP_KEY,
   PRIMARY_STATE_KEY,
+  createInitialState,
+  importBackupPayload,
   loadPersistedState,
   savePersistedState,
+  serializeBackupPayload,
 } from '../persistence'
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
@@ -169,4 +172,68 @@ describe('Zero-Loss Mindfulness Log Persistence & Schema Migration', () => {
     const backedUpLogs = JSON.parse(storage.getItem(LOGS_BACKUP_KEY) ?? '[]')
     expect(backedUpLogs).toHaveLength(3)
   })
+
+  it('exports JSON backups and imports them non-destructively without losing newer local sessions', () => {
+    const initial = createInitialState()
+    const stateToExport = {
+      ...initial,
+      presets: [
+        ...initial.presets,
+        {
+          ...initial.presets[0],
+          id: 'custom-retreat-routine',
+          name: 'Silent Retreat 45m',
+          interval1Seconds: 2700,
+        },
+      ],
+      logs: [
+        {
+          id: 'backup-log-1',
+          presetId: 'custom-retreat-routine',
+          presetName: 'Silent Retreat 45m',
+          completedAt: '2026-12-01T07:00:00.000Z',
+          plannedSeconds: 2700,
+          actualSeconds: 2700,
+          cyclesCompleted: 1,
+          totalCycles: 1,
+          note: 'Offline cabin retreat',
+        },
+      ],
+    }
+
+    const exportedJson = serializeBackupPayload(stateToExport)
+
+    // Device later recorded a brand-new local session before importing the older backup
+    const currentDeviceState = {
+      ...initial,
+      logs: [
+        {
+          id: 'newer-local-log',
+          presetId: initial.presets[0].id,
+          presetName: initial.presets[0].name,
+          completedAt: '2026-12-15T20:00:00.000Z',
+          plannedSeconds: 600,
+          actualSeconds: 600,
+          cyclesCompleted: 1,
+          totalCycles: 1,
+        },
+      ],
+    }
+
+    const imported = importBackupPayload(currentDeviceState, exportedJson)
+    expect(imported.ok).toBe(true)
+    if (!imported.ok) return
+
+    expect(imported.addedLogs).toBe(1)
+    expect(imported.totalLogs).toBe(2)
+    expect(imported.addedPresets).toBe(1)
+    expect(imported.nextState.logs.map((l) => l.id)).toEqual([
+      'newer-local-log',
+      'backup-log-1',
+    ])
+    expect(
+      imported.nextState.presets.some((p) => p.id === 'custom-retreat-routine'),
+    ).toBe(true)
+  })
 })
+

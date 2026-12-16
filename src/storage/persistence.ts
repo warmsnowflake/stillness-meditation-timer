@@ -358,3 +358,116 @@ export function computePracticeStats(
     last7Days,
   }
 }
+
+export interface StillnessBackupFile {
+  app: 'stillness-meditation-timer'
+  exportedAt: string
+  schemaVersion: PersistedAppState['schemaVersion']
+  activePresetId: string
+  presets: MeditationPreset[]
+  logs: SessionLogEntry[]
+  settings: AppSettings
+}
+
+export function serializeBackupPayload(
+  state: PersistedAppState,
+  now = new Date(),
+): string {
+  const payload: StillnessBackupFile = {
+    app: 'stillness-meditation-timer',
+    exportedAt: now.toISOString(),
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    activePresetId: state.activePresetId,
+    presets: state.presets,
+    logs: state.logs,
+    settings: state.settings,
+  }
+  return JSON.stringify(payload, null, 2)
+}
+
+export type BackupImportResult =
+  | {
+      ok: true
+      nextState: PersistedAppState
+      addedLogs: number
+      totalLogs: number
+      addedPresets: number
+    }
+  | {
+      ok: false
+      error: string
+    }
+
+/**
+ * Non-destructively imports a JSON backup file (or raw SessionLogEntry[] array)
+ * into currentState: deduplicates logs by ID so newer local sessions are never lost,
+ * and appends any missing custom routines.
+ */
+export function importBackupPayload(
+  currentState: PersistedAppState,
+  rawJson: string,
+): BackupImportResult {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawJson)
+  } catch {
+    return { ok: false, error: 'Invalid JSON backup file.' }
+  }
+
+  let incomingLogs: unknown[] = []
+  let incomingPresets: MeditationPreset[] = []
+
+  if (Array.isArray(parsed)) {
+    incomingLogs = parsed
+  } else if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Partial<StillnessBackupFile>
+    if (Array.isArray(obj.logs)) {
+      incomingLogs = obj.logs
+    }
+    if (Array.isArray(obj.presets)) {
+      incomingPresets = obj.presets.filter(
+        (p): p is MeditationPreset =>
+          Boolean(
+            p &&
+              typeof p === 'object' &&
+              typeof p.id === 'string' &&
+              typeof p.name === 'string' &&
+              typeof p.interval1Seconds === 'number',
+          ),
+      )
+    }
+    if (!Array.isArray(obj.logs) && !Array.isArray(obj.presets)) {
+      return {
+        ok: false,
+        error: 'Backup file does not contain Stillness logs or routines.',
+      }
+    }
+  } else {
+    return { ok: false, error: 'Unrecognized backup file format.' }
+  }
+
+  const mergedLogs = mergeAndDedupeLogs([currentState.logs, incomingLogs])
+  const addedLogs = Math.max(0, mergedLogs.length - currentState.logs.length)
+
+  const existingIds = new Set(currentState.presets.map((p) => p.id))
+  const newPresets: MeditationPreset[] = []
+  for (const preset of incomingPresets) {
+    if (!existingIds.has(preset.id)) {
+      existingIds.add(preset.id)
+      newPresets.push(normalizePreset(preset))
+    }
+  }
+
+  return {
+    ok: true,
+    nextState: {
+      ...currentState,
+      presets: [...currentState.presets, ...newPresets],
+      logs: mergedLogs,
+    },
+    addedLogs,
+    totalLogs: mergedLogs.length,
+    addedPresets: newPresets.length,
+  }
+}
+

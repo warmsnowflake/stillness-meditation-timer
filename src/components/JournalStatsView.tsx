@@ -1,6 +1,19 @@
-import { Flame, PlusCircle, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import {
+  CheckCircle2,
+  Download,
+  Flame,
+  PlusCircle,
+  Trash2,
+  Upload,
+  WifiOff,
+} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatHumanDuration } from '../engine/timeline'
+import {
+  type OfflineRuntimeStatus,
+  getOfflineRuntimeStatus,
+  subscribeOfflineStatus,
+} from '../pwa/registerOfflineSw'
 import { computePracticeStats } from '../storage/persistence'
 import type { SessionLogEntry } from '../types/timer'
 
@@ -8,16 +21,34 @@ interface JournalStatsViewProps {
   logs: SessionLogEntry[]
   onAddManualSession: (minutes: number, note: string) => void
   onDeleteLog: (id: string) => void
+  onExportBackup: () => void
+  onImportBackup: (
+    rawJson: string,
+  ) => { ok: true; summary: string } | { ok: false; error: string }
 }
 
 export function JournalStatsView({
   logs,
   onAddManualSession,
   onDeleteLog,
+  onExportBackup,
+  onImportBackup,
 }: JournalStatsViewProps) {
   const [showManualForm, setShowManualForm] = useState(false)
   const [manualMinutes, setManualMinutes] = useState(20)
   const [manualNote, setManualNote] = useState('')
+  const [backupFeedback, setBackupFeedback] = useState<{
+    tone: 'ok' | 'err'
+    text: string
+  } | null>(null)
+  const [offlineStatus, setOfflineStatus] = useState<OfflineRuntimeStatus>(() =>
+    getOfflineRuntimeStatus(),
+  )
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    return subscribeOfflineStatus(setOfflineStatus)
+  }, [])
 
   const stats = useMemo(() => computePracticeStats(logs), [logs])
   const maxBarMinutes = Math.max(15, ...stats.last7Days.map((d) => d.minutes))
@@ -28,6 +59,26 @@ export function JournalStatsView({
     onAddManualSession(manualMinutes, manualNote.trim())
     setManualNote('')
     setShowManualForm(false)
+  }
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const text = await file.text()
+      const res = onImportBackup(text)
+      if (res.ok) {
+        setBackupFeedback({ tone: 'ok', text: res.summary })
+      } else {
+        setBackupFeedback({ tone: 'err', text: res.error })
+      }
+    } catch {
+      setBackupFeedback({
+        tone: 'err',
+        text: 'Could not read selected backup file.',
+      })
+    }
   }
 
   return (
@@ -127,6 +178,95 @@ export function JournalStatsView({
         </div>
       </section>
 
+      {/* Offline Readiness & Local Data Backup */}
+      <section className="ios-card space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold">Offline & Log Backup</h3>
+            <p
+              className="mt-0.5 text-xs"
+              style={{ color: 'var(--ios-label-secondary)' }}
+            >
+              All sessions stay on-device and work in Airplane Mode.
+            </p>
+          </div>
+          <span
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+            style={{
+              backgroundColor: 'var(--ios-fill)',
+              color: !offlineStatus.isOnline
+                ? 'var(--ios-amber)'
+                : offlineStatus.swReady
+                  ? 'var(--ios-green)'
+                  : 'var(--ios-label-secondary)',
+            }}
+          >
+            {!offlineStatus.isOnline ? (
+              <>
+                <WifiOff className="h-3 w-3" />
+                Offline Active
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-3 w-3" />
+                {offlineStatus.swReady ? 'Offline Ready' : 'On-Device'}
+              </>
+            )}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            id="export-backup-btn"
+            type="button"
+            onClick={() => {
+              onExportBackup()
+              setBackupFeedback({
+                tone: 'ok',
+                text: 'Downloaded Stillness JSON backup.',
+              })
+            }}
+            className="ios-press inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold"
+            style={{ backgroundColor: 'var(--ios-fill)' }}
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export Backup
+          </button>
+
+          <button
+            id="import-backup-btn"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="ios-press inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold"
+            style={{ backgroundColor: 'var(--ios-fill)' }}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import Backup
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleFileSelected}
+            className="hidden"
+          />
+        </div>
+
+        {backupFeedback && (
+          <p
+            className="text-xs font-medium"
+            style={{
+              color:
+                backupFeedback.tone === 'ok'
+                  ? 'var(--ios-green)'
+                  : '#ff3b30',
+            }}
+          >
+            {backupFeedback.text}
+          </p>
+        )}
+      </section>
+
       {/* Manual Log Action */}
       <section>
         <div className="mb-2 flex items-center justify-between px-2">
@@ -161,7 +301,7 @@ export function JournalStatsView({
                 max={600}
                 value={manualMinutes}
                 onChange={(e) => setManualMinutes(Number(e.target.value))}
-                className="tabular-clock w-20 rounded-xl px-3 py-1.5 text-right text-sm font-semibold focus:outline-none"
+                className="tabular-clock w-20 rounded-xl px-3 py-1.5 text-right text-base font-semibold focus:outline-none"
                 style={{ backgroundColor: 'var(--ios-fill)' }}
               />
             </div>
@@ -171,7 +311,7 @@ export function JournalStatsView({
               value={manualNote}
               onChange={(e) => setManualNote(e.target.value)}
               placeholder="Optional note (e.g., Morning outdoor sit)"
-              className="w-full rounded-xl px-3 py-2 text-sm focus:outline-none"
+              className="w-full rounded-xl px-3 py-2 text-base focus:outline-none"
               style={{ backgroundColor: 'var(--ios-fill-secondary)' }}
             />
             <button

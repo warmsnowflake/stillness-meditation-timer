@@ -18,7 +18,12 @@ import { SettingsSheet } from './components/SettingsSheet'
 import { TimerConfigView } from './components/TimerConfigView'
 import { resolveActiveSeason, SEASONS_CATALOG } from './engine/seasons'
 import { useMeditationSession } from './hooks/useMeditationSession'
-import { loadPersistedState, savePersistedState } from './storage/persistence'
+import {
+  importBackupPayload,
+  loadPersistedState,
+  savePersistedState,
+  serializeBackupPayload,
+} from './storage/persistence'
 import type {
   AppSettings,
   MeditationPreset,
@@ -209,6 +214,39 @@ export function App() {
     }))
   }, [])
 
+  const handleExportBackup = useCallback(() => {
+    const json = serializeBackupPayload(appState)
+    const blob = new Blob([json], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const stamp = new Date().toISOString().slice(0, 10)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `stillness-backup-${stamp}.json`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1500)
+  }, [appState])
+
+  const handleImportBackup = useCallback(
+    (
+      rawJson: string,
+    ): { ok: true; summary: string } | { ok: false; error: string } => {
+      const res = importBackupPayload(appState, rawJson)
+      if (!res.ok) return res
+      setAppState(res.nextState)
+      const routineNote =
+        res.addedPresets > 0
+          ? ` and ${res.addedPresets} custom routine${res.addedPresets === 1 ? '' : 's'}`
+          : ''
+      return {
+        ok: true,
+        summary: `Restored backup (${res.addedLogs} new session${res.addedLogs === 1 ? '' : 's'} merged · ${res.totalLogs} total${routineNote}).`,
+      }
+    },
+    [appState],
+  )
+
   const SeasonIcon =
     activeSeason === 'winter'
       ? Snowflake
@@ -316,6 +354,8 @@ export function App() {
             logs={appState.logs}
             onAddManualSession={handleAddManualSession}
             onDeleteLog={handleDeleteLog}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleImportBackup}
           />
         )}
       </main>
