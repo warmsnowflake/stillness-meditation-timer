@@ -7,14 +7,15 @@ import {
   SkipForward,
   Square,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   formatClock,
   formatHumanDuration,
+  resolveActiveCyclePhases,
   type TimelineSnapshot,
 } from '../engine/timeline'
 import type { SessionStatus } from '../hooks/useMeditationSession'
-import type { MeditationPreset } from '../types/timer'
+import type { MeditationPreset, SessionPhaseKind } from '../types/timer'
 
 interface ActiveSessionModalProps {
   preset: MeditationPreset
@@ -28,6 +29,165 @@ interface ActiveSessionModalProps {
   onSkip: () => void
   onStrikeBell: () => void
   onFinish: (saveSession: boolean, note?: string) => void
+}
+
+interface PhasePalette {
+  strokeLight: string
+  strokeDark: string
+  softBgLight: string
+  softBgDark: string
+}
+
+function getPhasePalette(phase: SessionPhaseKind): PhasePalette {
+  switch (phase) {
+    case 'interval2':
+      return {
+        strokeLight: '#34c759',
+        strokeDark: '#30d158',
+        softBgLight: 'rgba(52, 199, 89, 0.14)',
+        softBgDark: 'rgba(48, 209, 88, 0.18)',
+      }
+    case 'interval3':
+    case 'prep':
+      return {
+        strokeLight: '#007aff',
+        strokeDark: '#0a84ff',
+        softBgLight: 'rgba(0, 122, 255, 0.13)',
+        softBgDark: 'rgba(10, 132, 255, 0.18)',
+      }
+    case 'interval4':
+      return {
+        strokeLight: '#0284c7',
+        strokeDark: '#32ade6',
+        softBgLight: 'rgba(2, 132, 199, 0.14)',
+        softBgDark: 'rgba(50, 173, 230, 0.18)',
+      }
+    case 'interval1':
+    case 'cooldown':
+    default:
+      return {
+        strokeLight: '#c87d20',
+        strokeDark: '#f5b041',
+        softBgLight: 'rgba(200, 125, 32, 0.14)',
+        softBgDark: 'rgba(245, 176, 65, 0.18)',
+      }
+  }
+}
+
+/**
+ * Hardware-accelerated HiDPI Canvas 2D analog countdown ring.
+ * Bypasses iOS Safari / WebKit bugs where rapid 60/120Hz SVG stroke-dashoffset
+ * presentation-attribute updates conflict with CSS transitions and rotated SVG
+ * GPU layer caching. Starts 100% full and drains clockwise like an analog clock.
+ */
+function CountdownRingCanvas({
+  progress,
+  phase,
+}: {
+  progress: number
+  phase: SessionPhaseKind
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const cssSize = 288
+    const dpr = Math.min(window.devicePixelRatio || 1, 3)
+    const pixelSize = Math.round(cssSize * dpr)
+    if (canvas.width !== pixelSize || canvas.height !== pixelSize) {
+      canvas.width = pixelSize
+      canvas.height = pixelSize
+    }
+
+    const isDark = document.documentElement.classList.contains('dark')
+    const palette = getPhasePalette(phase)
+    const activeColor = isDark ? palette.strokeDark : palette.strokeLight
+    const trackColor = isDark
+      ? 'rgba(120, 120, 128, 0.28)'
+      : 'rgba(120, 120, 128, 0.16)'
+
+    ctx.save()
+    ctx.scale(dpr, dpr)
+    ctx.clearRect(0, 0, cssSize, cssSize)
+
+    const cx = cssSize / 2
+    const cy = cssSize / 2
+    const radius = 124
+    const strokeWidth = 10
+
+    // 1. Subtle 12-hour tick marks inside track for clear analog motion reference
+    for (let i = 0; i < 12; i += 1) {
+      const angle = -Math.PI / 2 + (i * Math.PI * 2) / 12
+      const innerR = i % 3 === 0 ? radius - 14 : radius - 11.5
+      const outerR = radius - 8.5
+      ctx.beginPath()
+      ctx.moveTo(cx + Math.cos(angle) * innerR, cy + Math.sin(angle) * innerR)
+      ctx.lineTo(cx + Math.cos(angle) * outerR, cy + Math.sin(angle) * outerR)
+      ctx.strokeStyle = isDark
+        ? 'rgba(235, 235, 245, 0.16)'
+        : 'rgba(60, 60, 67, 0.14)'
+      ctx.lineWidth = i % 3 === 0 ? 1.6 : 1
+      ctx.lineCap = 'round'
+      ctx.stroke()
+    }
+
+    // 2. Full background ring track
+    ctx.beginPath()
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+    ctx.strokeStyle = trackColor
+    ctx.lineWidth = strokeWidth
+    ctx.stroke()
+
+    // 3. Remaining countdown arc: starts 100% full at t=0 and drains clockwise to 12 o'clock
+    const clampedProgress = Math.max(0, Math.min(1, progress))
+    const remaining = 1 - clampedProgress
+    const topAngle = -Math.PI / 2
+    const endAngle = topAngle + Math.PI * 2
+    const headAngle = topAngle + clampedProgress * Math.PI * 2
+
+    if (remaining > 0.002) {
+      ctx.beginPath()
+      ctx.arc(cx, cy, radius, headAngle, endAngle, false)
+      ctx.strokeStyle = activeColor
+      ctx.lineWidth = strokeWidth
+      ctx.lineCap = 'round'
+      ctx.stroke()
+
+      // 4. Crisp analog leading hand dot on the moving tip of the countdown arc
+      const tipX = cx + Math.cos(headAngle) * radius
+      const tipY = cy + Math.sin(headAngle) * radius
+
+      ctx.beginPath()
+      ctx.arc(tipX, tipY, 6.5, 0, Math.PI * 2)
+      ctx.fillStyle = activeColor
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(tipX, tipY, 2.6, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+    }
+
+    ctx.restore()
+  }, [progress, phase])
+
+  return (
+    <canvas
+      id="active-countdown-ring-canvas"
+      ref={canvasRef}
+      width={288}
+      height={288}
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round((1 - Math.max(0, Math.min(1, progress))) * 100)}
+      className="h-72 w-72 select-none"
+    />
+  )
 }
 
 export function ActiveSessionModal({
@@ -44,15 +204,19 @@ export function ActiveSessionModal({
   onFinish,
 }: ActiveSessionModalProps) {
   const [reflectionNote, setReflectionNote] = useState('')
+  const cyclePhases = useMemo(() => resolveActiveCyclePhases(preset), [preset])
 
   if (status === 'idle') return null
 
-  const radius = 122
-  const circumference = 2 * Math.PI * radius
-  const strokeOffset = circumference * (1 - snapshot.segmentProgress)
   const remainingSeconds = snapshot.segmentRemainingMs / 1000
   const totalRemainingSeconds = snapshot.totalRemainingMs / 1000
   const seg = snapshot.activeSegment
+  const isDark =
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('dark')
+  const phasePalette = getPhasePalette(seg.phase)
+  const badgeColor = isDark ? phasePalette.strokeDark : phasePalette.strokeLight
+  const badgeBg = isDark ? phasePalette.softBgDark : phasePalette.softBgLight
 
   if (dimmed && status === 'running') {
     return (
@@ -84,239 +248,242 @@ export function ActiveSessionModal({
       />
       <div className="fixed inset-0 z-[45] flex flex-col justify-between px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
         {/* Top Bar */}
-      <div className="mx-auto flex w-full max-w-md items-center justify-between">
-        <div>
-          <div
-            className="text-xs font-semibold uppercase tracking-wider"
-            style={{ color: 'var(--ios-label-secondary)' }}
-          >
-            {preset.name}
-          </div>
-          <div className="text-xs" style={{ color: 'var(--ios-label-tertiary)' }}>
-            {status === 'completed'
-              ? 'Session Finished'
-              : `Total Remaining · ${formatClock(totalRemainingSeconds)}`}
-          </div>
-        </div>
-
-        {status !== 'completed' && (
-          <div className="flex items-center gap-2">
-            <button
-              id="manual-strike-bell-btn"
-              type="button"
-              onClick={onStrikeBell}
-              className="ios-press flex h-9 w-9 items-center justify-center rounded-full"
-              style={{ backgroundColor: 'var(--ios-fill)' }}
-              title="Strike bell manually"
-              aria-label="Strike bell manually"
-            >
-              <Bell className="h-4 w-4" style={{ color: 'var(--ios-amber)' }} />
-            </button>
-            <button
-              id="zen-dim-btn"
-              type="button"
-              onClick={() => onToggleDim(true)}
-              className="ios-press flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium"
-              style={{ backgroundColor: 'var(--ios-fill)' }}
-            >
-              <Moon className="h-3.5 w-3.5" />
-              Dim
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Center Ring or Completion Reflection */}
-      {status === 'completed' ? (
-        <div className="mx-auto my-auto w-full max-w-sm text-center">
-          <div
-            className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full"
-            style={{
-              backgroundColor: 'var(--ios-amber-soft)',
-              color: 'var(--ios-amber)',
-            }}
-          >
-            <CheckCircle2 className="h-9 w-9" />
-          </div>
-          <h2 className="text-2xl font-bold">Practice Complete</h2>
-          <p
-            className="mt-1 text-sm"
-            style={{ color: 'var(--ios-label-secondary)' }}
-          >
-            {formatHumanDuration(snapshot.totalDurationMs / 1000)} across{' '}
-            {preset.repeatCount}{' '}
-            {preset.repeatCount === 1 ? 'cycle' : 'cycles'}
-          </p>
-
-          <div className="ios-card mt-6 p-4 text-left">
-            <label
-              htmlFor="session-reflection-input"
-              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider"
+        <div className="mx-auto flex w-full max-w-md items-center justify-between">
+          <div>
+            <div
+              className="text-xs font-semibold uppercase tracking-wider"
               style={{ color: 'var(--ios-label-secondary)' }}
             >
-              Post-Session Reflection (Optional)
-            </label>
-            <textarea
-              id="session-reflection-input"
-              rows={3}
-              value={reflectionNote}
-              onChange={(e) => setReflectionNote(e.target.value)}
-              placeholder="How was your stillness, posture, or breath today?"
-              className="w-full resize-none bg-transparent text-sm focus:outline-none"
-            />
+              {preset.name}
+            </div>
+            <div
+              className="text-xs"
+              style={{ color: 'var(--ios-label-tertiary)' }}
+            >
+              {status === 'completed'
+                ? 'Session Finished'
+                : `Total Remaining · ${formatClock(totalRemainingSeconds)}`}
+            </div>
           </div>
 
-          <button
-            id="complete-save-btn"
-            type="button"
-            onClick={() => onFinish(true, reflectionNote.trim() || undefined)}
-            className="ios-press mt-5 w-full rounded-2xl py-3.5 text-base font-semibold text-white"
-            style={{ backgroundColor: 'var(--ios-amber)' }}
-          >
-            Save to Mindful Log
-          </button>
+          {status !== 'completed' && (
+            <div className="flex items-center gap-2">
+              <button
+                id="manual-strike-bell-btn"
+                type="button"
+                onClick={onStrikeBell}
+                className="ios-press flex h-9 w-9 items-center justify-center rounded-full"
+                style={{ backgroundColor: 'var(--ios-fill)' }}
+                title="Strike bell manually"
+                aria-label="Strike bell manually"
+              >
+                <Bell className="h-4 w-4" style={{ color: 'var(--ios-amber)' }} />
+              </button>
+              <button
+                id="zen-dim-btn"
+                type="button"
+                onClick={() => onToggleDim(true)}
+                className="ios-press flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium"
+                style={{ backgroundColor: 'var(--ios-fill)' }}
+              >
+                <Moon className="h-3.5 w-3.5" />
+                Dim
+              </button>
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center">
-          {/* Cycle & Phase Badge */}
-          <div className="mb-5 flex items-center gap-2">
-            <span
-              className="rounded-full px-3 py-1 text-xs font-semibold"
+
+        {/* Center Ring or Completion Reflection */}
+        {status === 'completed' ? (
+          <div className="mx-auto my-auto w-full max-w-sm text-center">
+            <div
+              className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full"
               style={{
                 backgroundColor: 'var(--ios-amber-soft)',
                 color: 'var(--ios-amber)',
               }}
             >
-              {seg.label}
-            </span>
-            {seg.cycle !== null && (
-              <span
-                className="rounded-full px-3 py-1 text-xs font-semibold"
-                style={{ backgroundColor: 'var(--ios-fill)' }}
-              >
-                Cycle {seg.cycle} of {seg.totalCycles}
-              </span>
-            )}
-          </div>
+              <CheckCircle2 className="h-9 w-9" />
+            </div>
+            <h2 className="text-2xl font-bold">Practice Complete</h2>
+            <p
+              className="mt-1 text-sm"
+              style={{ color: 'var(--ios-label-secondary)' }}
+            >
+              {formatHumanDuration(snapshot.totalDurationMs / 1000)} across{' '}
+              {preset.repeatCount}{' '}
+              {preset.repeatCount === 1 ? 'cycle' : 'cycles'}
+            </p>
 
-          {/* Circular Progress Dial */}
-          <div className="relative flex h-72 w-72 items-center justify-center">
-            <svg className="h-full w-full -rotate-90" viewBox="0 0 280 280">
-              <circle
-                cx="140"
-                cy="140"
-                r={radius}
-                fill="none"
-                stroke="var(--ios-fill)"
-                strokeWidth="10"
-              />
-              <circle
-                cx="140"
-                cy="140"
-                r={radius}
-                fill="none"
-                stroke={
-                  seg.phase === 'interval2'
-                    ? 'var(--ios-green)'
-                    : seg.phase === 'interval3'
-                      ? 'var(--ios-tint)'
-                      : seg.phase === 'interval4'
-                        ? '#32ade6'
-                        : seg.phase === 'prep'
-                          ? 'var(--ios-tint)'
-                          : 'var(--ios-amber)'
-                }
-                strokeWidth="10"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeOffset}
-                style={{ transition: 'stroke-dashoffset 120ms linear' }}
-              />
-            </svg>
-
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <div
-                id="active-countdown-clock"
-                className="tabular-clock text-5xl font-semibold tracking-tight"
-              >
-                {formatClock(remainingSeconds)}
-              </div>
-              <div
-                className="mt-1.5 text-xs font-medium"
+            <div className="ios-card mt-6 p-4 text-left">
+              <label
+                htmlFor="session-reflection-input"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider"
                 style={{ color: 'var(--ios-label-secondary)' }}
               >
-                {status === 'paused' ? 'Paused' : 'In Stillness'}
+                Post-Session Reflection (Optional)
+              </label>
+              <textarea
+                id="session-reflection-input"
+                rows={3}
+                value={reflectionNote}
+                onChange={(e) => setReflectionNote(e.target.value)}
+                placeholder="How was your stillness, posture, or breath today?"
+                className="w-full resize-none bg-transparent text-base focus:outline-none"
+              />
+            </div>
+
+            <button
+              id="complete-save-btn"
+              type="button"
+              onClick={() => onFinish(true, reflectionNote.trim() || undefined)}
+              className="ios-press mt-5 w-full rounded-2xl py-3.5 text-base font-semibold text-white"
+              style={{ backgroundColor: 'var(--ios-amber)' }}
+            >
+              Save to Mindful Log
+            </button>
+          </div>
+        ) : (
+          <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center">
+            {/* Cycle & Phase Badge */}
+            <div className="mb-5 flex items-center gap-2">
+              <span
+                className="rounded-full px-3 py-1 text-xs font-semibold"
+                style={{
+                  backgroundColor: badgeBg,
+                  color: badgeColor,
+                }}
+              >
+                {seg.label}
+              </span>
+              {seg.cycle !== null && (
+                <span
+                  className="rounded-full px-3 py-1 text-xs font-semibold"
+                  style={{ backgroundColor: 'var(--ios-fill)' }}
+                >
+                  Cycle {seg.cycle} of {seg.totalCycles}
+                </span>
+              )}
+            </div>
+
+            {/* Hardware-Accelerated Analog Countdown Dial */}
+            <div className="relative flex h-72 w-72 items-center justify-center">
+              <CountdownRingCanvas
+                progress={snapshot.segmentProgress}
+                phase={seg.phase}
+              />
+
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                <div
+                  id="active-countdown-clock"
+                  className="tabular-clock text-5xl font-semibold tracking-tight"
+                >
+                  {formatClock(remainingSeconds)}
+                </div>
+                <div
+                  className="mt-1.5 text-xs font-medium"
+                  style={{ color: 'var(--ios-label-secondary)' }}
+                >
+                  {status === 'paused' ? 'Paused' : 'In Stillness'}
+                </div>
+
+                {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
+                {cyclePhases.length >= 2 && seg.cycle !== null && (
+                  <div
+                    aria-label="Current phase in cycle"
+                    className="mt-2.5 flex items-center gap-1.5"
+                  >
+                    {cyclePhases.map((cp) => {
+                      const isCurrent = cp.kind === seg.phase
+                      const cpPal = getPhasePalette(cp.kind)
+                      const dotColor = isDark
+                        ? cpPal.strokeDark
+                        : cpPal.strokeLight
+                      return (
+                        <span
+                          key={cp.kind}
+                          className="h-1.5 rounded-full transition-all"
+                          style={{
+                            width: isCurrent ? '16px' : '6px',
+                            backgroundColor: isCurrent
+                              ? dotColor
+                              : 'var(--ios-fill)',
+                          }}
+                        />
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             </div>
-          </div>
 
-          {/* Up Next Pill */}
-          <div
-            className="mt-5 rounded-2xl px-4 py-2 text-xs font-medium"
-            style={{
-              backgroundColor: 'var(--ios-fill-secondary)',
-              color: 'var(--ios-label-secondary)',
-            }}
-          >
-            {snapshot.nextSegment
-              ? `Up Next: ${snapshot.nextSegment.label} (${formatClock(snapshot.nextSegment.durationSeconds)})`
-              : 'Final stage — Ending Bell at 00:00'}
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Transport Controls */}
-      {status !== 'completed' && (
-        <div className="mx-auto flex w-full max-w-xs items-center justify-around pb-4">
-          <button
-            id="end-session-btn"
-            type="button"
-            onClick={() => onFinish(true)}
-            className="ios-press flex h-14 w-14 items-center justify-center rounded-full"
-            style={{ backgroundColor: 'var(--ios-fill)' }}
-            aria-label="End session"
-            title="End session"
-          >
-            <Square className="h-5 w-5 fill-current" />
-          </button>
-
-          {status === 'running' ? (
-            <button
-              id="pause-session-btn"
-              type="button"
-              onClick={onPause}
-              className="ios-press flex h-20 w-20 items-center justify-center rounded-full text-white shadow-md"
-              style={{ backgroundColor: 'var(--ios-amber)' }}
-              aria-label="Pause session"
+            {/* Up Next Pill */}
+            <div
+              className="mt-5 rounded-2xl px-4 py-2 text-xs font-medium"
+              style={{
+                backgroundColor: 'var(--ios-fill-secondary)',
+                color: 'var(--ios-label-secondary)',
+              }}
             >
-              <Pause className="h-8 w-8 fill-current" />
-            </button>
-          ) : (
-            <button
-              id="resume-session-btn"
-              type="button"
-              onClick={onResume}
-              className="ios-press flex h-20 w-20 items-center justify-center rounded-full text-white shadow-md"
-              style={{ backgroundColor: 'var(--ios-green)' }}
-              aria-label="Resume session"
-            >
-              <Play className="ml-0.5 h-8 w-8 fill-current" />
-            </button>
-          )}
+              {snapshot.nextSegment
+                ? `Up Next: ${snapshot.nextSegment.label} (${formatClock(snapshot.nextSegment.durationSeconds)})`
+                : 'Final stage — Ending Bell at 00:00'}
+            </div>
+          </div>
+        )}
 
-          <button
-            id="skip-phase-btn"
-            type="button"
-            onClick={onSkip}
-            className="ios-press flex h-14 w-14 items-center justify-center rounded-full"
-            style={{ backgroundColor: 'var(--ios-fill)' }}
-            aria-label="Skip current phase"
-            title="Skip current phase"
-          >
-            <SkipForward className="h-5 w-5" />
-          </button>
-        </div>
-      )}
+        {/* Bottom Transport Controls */}
+        {status !== 'completed' && (
+          <div className="mx-auto flex w-full max-w-xs items-center justify-around pb-4">
+            <button
+              id="end-session-btn"
+              type="button"
+              onClick={() => onFinish(true)}
+              className="ios-press flex h-14 w-14 items-center justify-center rounded-full"
+              style={{ backgroundColor: 'var(--ios-fill)' }}
+              aria-label="End session"
+              title="End session"
+            >
+              <Square className="h-5 w-5 fill-current" />
+            </button>
+
+            {status === 'running' ? (
+              <button
+                id="pause-session-btn"
+                type="button"
+                onClick={onPause}
+                className="ios-press flex h-20 w-20 items-center justify-center rounded-full text-white shadow-md"
+                style={{ backgroundColor: 'var(--ios-amber)' }}
+                aria-label="Pause session"
+              >
+                <Pause className="h-8 w-8 fill-current" />
+              </button>
+            ) : (
+              <button
+                id="resume-session-btn"
+                type="button"
+                onClick={onResume}
+                className="ios-press flex h-20 w-20 items-center justify-center rounded-full text-white shadow-md"
+                style={{ backgroundColor: 'var(--ios-green)' }}
+                aria-label="Resume session"
+              >
+                <Play className="ml-0.5 h-8 w-8 fill-current" />
+              </button>
+            )}
+
+            <button
+              id="skip-phase-btn"
+              type="button"
+              onClick={onSkip}
+              className="ios-press flex h-14 w-14 items-center justify-center rounded-full"
+              style={{ backgroundColor: 'var(--ios-fill)' }}
+              aria-label="Skip current phase"
+              title="Skip current phase"
+            >
+              <SkipForward className="h-5 w-5" />
+            </button>
+          </div>
+        )}
       </div>
     </>
   )

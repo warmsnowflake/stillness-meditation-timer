@@ -80,28 +80,26 @@ self.addEventListener('fetch', (event) => {
   // Leave blob: WAV lock-screen audio tracks and cross-origin requests untouched
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests (opening/refreshing the app): instant cache response
-  // with background update check so Airplane Mode and weak signal never hang
+  // Navigation requests: fast network-first (1.5s cap) when online so updates
+  // appear on the first refresh, with instant cache fallback in Airplane Mode.
   if (req.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cached =
           (await cache.match('./index.html')) || (await cache.match('./'));
-        const networkFetch = fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              cache.put('./index.html', res.clone());
-            }
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 1500);
+          const res = await fetch(req, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (res && res.ok) {
+            cache.put('./index.html', res.clone());
             return res;
-          })
-          .catch(() => null);
-
-        if (cached) {
-          event.waitUntil(networkFetch);
-          return cached;
+          }
+        } catch {
+          // Offline / Airplane Mode or slow link: serve precached shell immediately
         }
-        const live = await networkFetch;
-        return live || Response.error();
+        return cached || fetch(req);
       })
     );
     return;
