@@ -8,6 +8,7 @@ import {
 } from '../engine/timeline'
 import type {
   AppSettings,
+  DailySigilItem,
   MeditationPreset,
   SessionLogEntry,
 } from '../types/timer'
@@ -26,6 +27,7 @@ export function useMeditationSession({
   onRecordSession,
 }: UseMeditationSessionArgs) {
   const [sessionPreset, setSessionPreset] = useState<MeditationPreset | null>(null)
+  const [sessionSigil, setSessionSigil] = useState<DailySigilItem | null>(null)
   const effectivePreset = sessionPreset ?? preset
   const segments = useMemo(
     () => buildSessionTimeline(effectivePreset),
@@ -70,10 +72,12 @@ export function useMeditationSession({
         cyclesCompleted: completedCycles,
         totalCycles: effectivePreset.repeatCount,
         note,
+        sigilId: sessionSigil?.id,
+        sigilIntent: sessionSigil?.intent,
       })
       setLoggedCurrentRun(true)
     },
-    [loggedCurrentRun, onRecordSession, effectivePreset, segments],
+    [loggedCurrentRun, onRecordSession, effectivePreset, segments, sessionSigil],
   )
 
   const computeCurrentElapsedMs = useCallback((): number => {
@@ -213,7 +217,7 @@ export function useMeditationSession({
   }, [status, snapshot, segments, settings.hapticsEnabled, settings.keepAwake])
 
   const startSession = useCallback(
-    (overridePreset?: MeditationPreset) => {
+    (overridePreset?: MeditationPreset, sigil: DailySigilItem | null = null) => {
       const targetPreset = overridePreset ?? preset
       const targetSegments = buildSessionTimeline(targetPreset)
 
@@ -242,6 +246,7 @@ export function useMeditationSession({
 
       triggerHapticCue(settings.hapticsEnabled, [40])
       setSessionPreset(targetPreset)
+      setSessionSigil(sigil)
       setElapsedMs(0)
       setDimmed(false)
       setLoggedCurrentRun(false)
@@ -263,11 +268,12 @@ export function useMeditationSession({
     (savePartial = true, note?: string) => {
       bellEngine.stopAll()
       bellEngine.stopSessionTrack()
-      if (savePartial && (status === 'completed' || elapsedMs >= 10_000)) {
+      if (savePartial && (status === 'completed' || elapsedMs >= 5_000)) {
         recordRun(elapsedMs, note)
       }
       setStatus('idle')
       setSessionPreset(null)
+      setSessionSigil(null)
       setElapsedMs(0)
       setDimmed(false)
       void wakeLockAdapter.release()
@@ -284,6 +290,7 @@ export function useMeditationSession({
 
   return {
     activeSessionPreset: effectivePreset,
+    activeSessionSigil: sessionSigil,
     segments,
     status,
     snapshot,

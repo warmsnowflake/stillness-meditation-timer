@@ -2,6 +2,7 @@ import {
   CheckCircle2,
   Download,
   Flame,
+  Pencil,
   PlusCircle,
   Trash2,
   Upload,
@@ -20,6 +21,7 @@ import type { SessionLogEntry } from '../types/timer'
 interface JournalStatsViewProps {
   logs: SessionLogEntry[]
   onAddManualSession: (minutes: number, note: string) => void
+  onUpdateLogNote: (id: string, nextNote: string | undefined) => void
   onDeleteLog: (id: string) => void
   onExportBackup: () => void
   onImportBackup: (
@@ -30,6 +32,7 @@ interface JournalStatsViewProps {
 export function JournalStatsView({
   logs,
   onAddManualSession,
+  onUpdateLogNote,
   onDeleteLog,
   onExportBackup,
   onImportBackup,
@@ -37,6 +40,8 @@ export function JournalStatsView({
   const [showManualForm, setShowManualForm] = useState(false)
   const [manualMinutes, setManualMinutes] = useState(20)
   const [manualNote, setManualNote] = useState('')
+  const [editingLogId, setEditingLogId] = useState<string | null>(null)
+  const [editingDraft, setEditingDraft] = useState('')
   const [backupFeedback, setBackupFeedback] = useState<{
     tone: 'ok' | 'err'
     text: string
@@ -267,20 +272,28 @@ export function JournalStatsView({
         )}
       </section>
 
-      {/* Manual Log Action */}
+      {/* Reflections & Manual Log Section */}
       <section>
-        <div className="mb-2 flex items-center justify-between px-2">
-          <h3
-            className="text-xs font-semibold uppercase tracking-wider"
-            style={{ color: 'var(--ios-label-secondary)' }}
-          >
-            Session History
-          </h3>
+        <div className="mb-2.5 flex items-start justify-between gap-2 px-2">
+          <div>
+            <h3
+              className="text-xs font-semibold uppercase tracking-wider"
+              style={{ color: 'var(--ios-amber)' }}
+            >
+              Slow Down, Collect your gems (revelations)
+            </h3>
+            <p
+              className="mt-0.5 text-[11px]"
+              style={{ color: 'var(--ios-label-secondary)' }}
+            >
+              Tap the edit icon on any session to add or refine your reflections.
+            </p>
+          </div>
           <button
             id="toggle-manual-log-btn"
             type="button"
             onClick={() => setShowManualForm((v) => !v)}
-            className="ios-press inline-flex items-center gap-1 text-xs font-semibold"
+            className="ios-press inline-flex shrink-0 items-center gap-1 pt-0.5 text-xs font-semibold"
             style={{ color: 'var(--ios-tint)' }}
           >
             <PlusCircle className="h-3.5 w-3.5" />
@@ -305,15 +318,24 @@ export function JournalStatsView({
                 style={{ backgroundColor: 'var(--ios-fill)' }}
               />
             </div>
-            <input
-              id="manual-note-input"
-              type="text"
-              value={manualNote}
-              onChange={(e) => setManualNote(e.target.value)}
-              placeholder="Optional note (e.g., Morning outdoor sit)"
-              className="w-full rounded-xl px-3 py-2 text-base focus:outline-none"
-              style={{ backgroundColor: 'var(--ios-fill-secondary)' }}
-            />
+            <div>
+              <label
+                htmlFor="manual-note-input"
+                className="mb-1 block text-xs font-semibold"
+                style={{ color: 'var(--ios-amber)' }}
+              >
+                Slow Down, Collect your gems (revelations)
+              </label>
+              <textarea
+                id="manual-note-input"
+                rows={2}
+                value={manualNote}
+                onChange={(e) => setManualNote(e.target.value)}
+                placeholder="Write your gems, insights, or revelations..."
+                className="w-full resize-none rounded-xl px-3 py-2 text-base focus:outline-none"
+                style={{ backgroundColor: 'var(--ios-fill-secondary)' }}
+              />
+            </div>
             <button
               id="submit-manual-log-btn"
               type="submit"
@@ -330,7 +352,7 @@ export function JournalStatsView({
             className="ios-card px-4 py-8 text-center text-sm"
             style={{ color: 'var(--ios-label-secondary)' }}
           >
-            Completed sessions appear here automatically with your notes and mindful minutes.
+            Slow Down, Collect your gems (revelations) — completed sessions and reflections appear here automatically.
           </div>
         ) : (
           <div className="ios-card overflow-hidden">
@@ -344,40 +366,142 @@ export function JournalStatsView({
                   minute: '2-digit',
                 },
               )
+              const isEditing = editingLogId === entry.id
+
               return (
                 <div
                   key={entry.id}
-                  className={`flex items-start justify-between gap-3 px-4 py-3 ${
+                  className={`px-4 py-3 ${
                     idx < logs.length - 1 ? 'ios-row-divider' : ''
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold">{entry.presetName}</div>
-                    <div
-                      className="text-xs"
-                      style={{ color: 'var(--ios-label-secondary)' }}
-                    >
-                      {dateLabel} · {formatHumanDuration(entry.actualSeconds)}
-                    </div>
-                    {entry.note && (
-                      <p
-                        className="mt-1 text-xs italic"
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold">{entry.presetName}</div>
+                      <div
+                        className="text-xs"
                         style={{ color: 'var(--ios-label-secondary)' }}
                       >
-                        “{entry.note}”
-                      </p>
-                    )}
+                        {dateLabel} · {formatHumanDuration(entry.actualSeconds)}
+                      </div>
+                      {entry.sigilIntent && (
+                        <div
+                          className="mt-0.5 text-[11px] font-medium"
+                          style={{ color: 'var(--ios-amber)' }}
+                        >
+                          Intent: {entry.sigilIntent}
+                        </div>
+                      )}
+                      {!isEditing && entry.note && (
+                        <p
+                          className="mt-1.5 text-xs italic whitespace-pre-wrap"
+                          style={{ color: 'var(--ios-label-secondary)' }}
+                        >
+                          “{entry.note}”
+                        </p>
+                      )}
+                      {!isEditing && !entry.note && (
+                        <button
+                          id={`add-gem-${entry.id}`}
+                          type="button"
+                          onClick={() => {
+                            setEditingLogId(entry.id)
+                            setEditingDraft('')
+                          }}
+                          className="ios-press mt-1.5 inline-flex items-center gap-1 text-xs font-medium"
+                          style={{ color: 'var(--ios-tint)' }}
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Collect your gems (revelations)
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        id={`edit-log-${entry.id}`}
+                        type="button"
+                        onClick={() => {
+                          if (isEditing) {
+                            setEditingLogId(null)
+                          } else {
+                            setEditingLogId(entry.id)
+                            setEditingDraft(entry.note ?? '')
+                          }
+                        }}
+                        className="ios-press rounded-full p-1.5"
+                        style={{
+                          color: isEditing
+                            ? 'var(--ios-amber)'
+                            : 'var(--ios-label-tertiary)',
+                        }}
+                        aria-label="Edit reflection"
+                        title="Edit reflection"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+
+                      <button
+                        id={`delete-log-${entry.id}`}
+                        type="button"
+                        onClick={() => onDeleteLog(entry.id)}
+                        className="ios-press rounded-full p-1.5"
+                        style={{ color: 'var(--ios-label-tertiary)' }}
+                        aria-label="Delete log entry"
+                        title="Delete log entry"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    id={`delete-log-${entry.id}`}
-                    type="button"
-                    onClick={() => onDeleteLog(entry.id)}
-                    className="ios-press rounded-full p-1.5"
-                    style={{ color: 'var(--ios-label-tertiary)' }}
-                    aria-label="Delete log entry"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+
+                  {isEditing && (
+                    <div
+                      className="mt-2.5 space-y-2 rounded-xl p-3"
+                      style={{ backgroundColor: 'var(--ios-fill-secondary)' }}
+                    >
+                      <label
+                        htmlFor={`edit-note-textarea-${entry.id}`}
+                        className="block text-xs font-semibold"
+                        style={{ color: 'var(--ios-amber)' }}
+                      >
+                        Slow Down, Collect your gems (revelations)
+                      </label>
+                      <textarea
+                        id={`edit-note-textarea-${entry.id}`}
+                        rows={3}
+                        value={editingDraft}
+                        onChange={(e) => setEditingDraft(e.target.value)}
+                        placeholder="Write or refine your gems and revelations..."
+                        className="w-full resize-none rounded-lg bg-transparent text-base focus:outline-none"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingLogId(null)}
+                          className="ios-press rounded-lg px-3 py-1.5 text-xs font-semibold"
+                          style={{ backgroundColor: 'var(--ios-fill)' }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          id={`save-edit-log-${entry.id}`}
+                          type="button"
+                          onClick={() => {
+                            onUpdateLogNote(
+                              entry.id,
+                              editingDraft.trim() || undefined,
+                            )
+                            setEditingLogId(null)
+                          }}
+                          className="ios-press rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white"
+                          style={{ backgroundColor: 'var(--ios-amber)' }}
+                        >
+                          Save Reflection
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )
             })}

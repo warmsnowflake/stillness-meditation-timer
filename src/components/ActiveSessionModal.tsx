@@ -15,10 +15,15 @@ import {
   type TimelineSnapshot,
 } from '../engine/timeline'
 import type { SessionStatus } from '../hooks/useMeditationSession'
-import type { MeditationPreset, SessionPhaseKind } from '../types/timer'
+import type {
+  DailySigilItem,
+  MeditationPreset,
+  SessionPhaseKind,
+} from '../types/timer'
 
 interface ActiveSessionModalProps {
   preset: MeditationPreset
+  activeSigil?: DailySigilItem | null
   status: SessionStatus
   snapshot: TimelineSnapshot
   dimmed: boolean
@@ -83,9 +88,11 @@ function getPhasePalette(phase: SessionPhaseKind): PhasePalette {
 function CountdownRingCanvas({
   progress,
   phase,
+  size = 288,
 }: {
   progress: number
   phase: SessionPhaseKind
+  size?: number
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -95,7 +102,8 @@ function CountdownRingCanvas({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const cssSize = 288
+    const cssSize = size
+    const scaleRatio = cssSize / 288
     const dpr = Math.min(window.devicePixelRatio || 1, 3)
     const pixelSize = Math.round(cssSize * dpr)
     if (canvas.width !== pixelSize || canvas.height !== pixelSize) {
@@ -116,21 +124,21 @@ function CountdownRingCanvas({
 
     const cx = cssSize / 2
     const cy = cssSize / 2
-    const radius = 124
-    const strokeWidth = 10
+    const radius = 124 * scaleRatio
+    const strokeWidth = Math.max(6, 10 * scaleRatio)
 
     // 1. Subtle 12-hour tick marks inside track for clear analog motion reference
     for (let i = 0; i < 12; i += 1) {
       const angle = -Math.PI / 2 + (i * Math.PI * 2) / 12
-      const innerR = i % 3 === 0 ? radius - 14 : radius - 11.5
-      const outerR = radius - 8.5
+      const innerR = radius - (i % 3 === 0 ? 14 : 11.5) * scaleRatio
+      const outerR = radius - 8.5 * scaleRatio
       ctx.beginPath()
       ctx.moveTo(cx + Math.cos(angle) * innerR, cy + Math.sin(angle) * innerR)
       ctx.lineTo(cx + Math.cos(angle) * outerR, cy + Math.sin(angle) * outerR)
       ctx.strokeStyle = isDark
         ? 'rgba(235, 235, 245, 0.16)'
         : 'rgba(60, 60, 67, 0.14)'
-      ctx.lineWidth = i % 3 === 0 ? 1.6 : 1
+      ctx.lineWidth = Math.max(0.8, (i % 3 === 0 ? 1.6 : 1) * scaleRatio)
       ctx.lineCap = 'round'
       ctx.stroke()
     }
@@ -162,36 +170,38 @@ function CountdownRingCanvas({
       const tipY = cy + Math.sin(headAngle) * radius
 
       ctx.beginPath()
-      ctx.arc(tipX, tipY, 6.5, 0, Math.PI * 2)
+      ctx.arc(tipX, tipY, Math.max(4.5, 6.5 * scaleRatio), 0, Math.PI * 2)
       ctx.fillStyle = activeColor
       ctx.fill()
 
       ctx.beginPath()
-      ctx.arc(tipX, tipY, 2.6, 0, Math.PI * 2)
+      ctx.arc(tipX, tipY, Math.max(1.8, 2.6 * scaleRatio), 0, Math.PI * 2)
       ctx.fillStyle = '#ffffff'
       ctx.fill()
     }
 
     ctx.restore()
-  }, [progress, phase])
+  }, [progress, phase, size])
 
   return (
     <canvas
       id="active-countdown-ring-canvas"
       ref={canvasRef}
-      width={288}
-      height={288}
+      width={size}
+      height={size}
+      style={{ width: `${size}px`, height: `${size}px` }}
       role="progressbar"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round((1 - Math.max(0, Math.min(1, progress))) * 100)}
-      className="h-72 w-72 select-none"
+      className="select-none"
     />
   )
 }
 
 export function ActiveSessionModal({
   preset,
+  activeSigil = null,
   status,
   snapshot,
   dimmed,
@@ -224,13 +234,20 @@ export function ActiveSessionModal({
         id="zen-dim-overlay"
         type="button"
         onClick={() => onToggleDim(false)}
-        className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black text-white/35 focus:outline-none"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black px-5 text-white/45 focus:outline-none"
       >
+        {activeSigil && (
+          <img
+            src={activeSigil.imageUrl}
+            alt={activeSigil.title}
+            className="mb-5 aspect-square w-full max-w-[300px] rounded-2xl object-contain"
+          />
+        )}
         <div className="tabular-clock text-4xl font-light tracking-tight">
           {formatClock(remainingSeconds)}
         </div>
         <div className="mt-2 text-xs">
-          {seg.label} · Tap anywhere to wake screen
+          {seg.label} · Tap anywhere to show controls
         </div>
       </button>
     )
@@ -318,17 +335,17 @@ export function ActiveSessionModal({
             <div className="ios-card mt-6 p-4 text-left">
               <label
                 htmlFor="session-reflection-input"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider"
-                style={{ color: 'var(--ios-label-secondary)' }}
+                className="mb-1.5 block text-xs font-semibold"
+                style={{ color: 'var(--ios-amber)' }}
               >
-                Post-Session Reflection (Optional)
+                Slow Down, Collect your gems (revelations)
               </label>
               <textarea
                 id="session-reflection-input"
                 rows={3}
                 value={reflectionNote}
                 onChange={(e) => setReflectionNote(e.target.value)}
-                placeholder="How was your stillness, posture, or breath today?"
+                placeholder="Write your gems, insights, or revelations..."
                 className="w-full resize-none bg-transparent text-base focus:outline-none"
               />
             </div>
@@ -336,7 +353,11 @@ export function ActiveSessionModal({
             <button
               id="complete-save-btn"
               type="button"
-              onClick={() => onFinish(true, reflectionNote.trim() || undefined)}
+              onClick={() => {
+                const trimmed = reflectionNote.trim() || undefined
+                setReflectionNote('')
+                onFinish(true, trimmed)
+              }}
               className="ios-press mt-5 w-full rounded-2xl py-3.5 text-base font-semibold text-white"
               style={{ backgroundColor: 'var(--ios-amber)' }}
             >
@@ -346,7 +367,7 @@ export function ActiveSessionModal({
         ) : (
           <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center">
             {/* Cycle & Phase Badge */}
-            <div className="mb-5 flex items-center gap-2">
+            <div className="mb-3 flex items-center gap-2">
               <span
                 className="rounded-full px-3 py-1 text-xs font-semibold"
                 style={{
@@ -366,60 +387,129 @@ export function ActiveSessionModal({
               )}
             </div>
 
-            {/* Hardware-Accelerated Analog Countdown Dial */}
-            <div className="relative flex h-72 w-72 items-center justify-center">
-              <CountdownRingCanvas
-                progress={snapshot.segmentProgress}
-                phase={seg.phase}
-              />
-
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+            {activeSigil ? (
+              <>
+                {/* Sigil Artwork & Sacred Intent Gazing Focus */}
                 <div
-                  id="active-countdown-clock"
-                  className="tabular-clock text-5xl font-semibold tracking-tight"
+                  className="w-full max-w-[248px] overflow-hidden rounded-2xl border p-1.5 shadow-md sm:max-w-[272px]"
+                  style={{
+                    borderColor: 'var(--ios-separator)',
+                    backgroundColor: '#0b0b0d',
+                  }}
                 >
-                  {formatClock(remainingSeconds)}
+                  <img
+                    id="active-session-sigil-img"
+                    src={activeSigil.imageUrl}
+                    alt={activeSigil.title}
+                    className="aspect-square w-full rounded-xl object-contain"
+                  />
                 </div>
-                <div
-                  className="mt-1.5 text-xs font-medium"
+                <p
+                  className="mt-2 max-w-xs text-center text-xs font-medium"
                   style={{ color: 'var(--ios-label-secondary)' }}
                 >
-                  {status === 'paused' ? 'Paused' : 'In Stillness'}
-                </div>
+                  {activeSigil.intent}
+                </p>
 
-                {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
-                {cyclePhases.length >= 2 && seg.cycle !== null && (
-                  <div
-                    aria-label="Current phase in cycle"
-                    className="mt-2.5 flex items-center gap-1.5"
-                  >
-                    {cyclePhases.map((cp) => {
-                      const isCurrent = cp.kind === seg.phase
-                      const cpPal = getPhasePalette(cp.kind)
-                      const dotColor = isDark
-                        ? cpPal.strokeDark
-                        : cpPal.strokeLight
-                      return (
-                        <span
-                          key={cp.kind}
-                          className="h-1.5 rounded-full transition-all"
-                          style={{
-                            width: isCurrent ? '16px' : '6px',
-                            backgroundColor: isCurrent
-                              ? dotColor
-                              : 'var(--ios-fill)',
-                          }}
-                        />
-                      )
-                    })}
+                {/* Compact Analog Countdown Ring + Clock Below Sigil */}
+                <div className="relative mt-2.5 flex items-center justify-center">
+                  <CountdownRingCanvas
+                    progress={snapshot.segmentProgress}
+                    phase={seg.phase}
+                    size={126}
+                  />
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <div
+                      id="active-countdown-clock"
+                      className="tabular-clock text-2xl font-bold tracking-tight"
+                    >
+                      {formatClock(remainingSeconds)}
+                    </div>
+                    {cyclePhases.length >= 2 && seg.cycle !== null && (
+                      <div
+                        aria-label="Current phase in cycle"
+                        className="mt-1 flex items-center gap-1"
+                      >
+                        {cyclePhases.map((cp) => {
+                          const isCurrent = cp.kind === seg.phase
+                          const cpPal = getPhasePalette(cp.kind)
+                          const dotColor = isDark
+                            ? cpPal.strokeDark
+                            : cpPal.strokeLight
+                          return (
+                            <span
+                              key={cp.kind}
+                              className="h-1 rounded-full transition-all"
+                              style={{
+                                width: isCurrent ? '12px' : '4px',
+                                backgroundColor: isCurrent
+                                  ? dotColor
+                                  : 'var(--ios-fill)',
+                              }}
+                            />
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
+                </div>
+              </>
+            ) : (
+              /* Standard Hardware-Accelerated Analog Countdown Dial */
+              <div className="relative mt-2 flex h-72 w-72 items-center justify-center">
+                <CountdownRingCanvas
+                  progress={snapshot.segmentProgress}
+                  phase={seg.phase}
+                />
+
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <div
+                    id="active-countdown-clock"
+                    className="tabular-clock text-5xl font-semibold tracking-tight"
+                  >
+                    {formatClock(remainingSeconds)}
+                  </div>
+                  <div
+                    className="mt-1.5 text-xs font-medium"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    {status === 'paused' ? 'Paused' : 'In Stillness'}
+                  </div>
+
+                  {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
+                  {cyclePhases.length >= 2 && seg.cycle !== null && (
+                    <div
+                      aria-label="Current phase in cycle"
+                      className="mt-2.5 flex items-center gap-1.5"
+                    >
+                      {cyclePhases.map((cp) => {
+                        const isCurrent = cp.kind === seg.phase
+                        const cpPal = getPhasePalette(cp.kind)
+                        const dotColor = isDark
+                          ? cpPal.strokeDark
+                          : cpPal.strokeLight
+                        return (
+                          <span
+                            key={cp.kind}
+                            className="h-1.5 rounded-full transition-all"
+                            style={{
+                              width: isCurrent ? '16px' : '6px',
+                              backgroundColor: isCurrent
+                                ? dotColor
+                                : 'var(--ios-fill)',
+                            }}
+                          />
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Up Next Pill */}
             <div
-              className="mt-5 rounded-2xl px-4 py-2 text-xs font-medium"
+              className="mt-3 rounded-2xl px-4 py-1.5 text-xs font-medium"
               style={{
                 backgroundColor: 'var(--ios-fill-secondary)',
                 color: 'var(--ios-label-secondary)',

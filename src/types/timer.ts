@@ -74,6 +74,17 @@ export interface TimelineSegment {
   onCompleteBell: BellCue | null
 }
 
+export interface DailySigilItem {
+  id: string
+  dateLabel: string
+  title: string
+  intent: string
+  imageUrl: string
+  sourceAttribution?: string
+  defaultGazeSeconds: number
+  isCustom?: boolean
+}
+
 export interface SessionLogEntry {
   id: string
   presetId: string
@@ -84,6 +95,8 @@ export interface SessionLogEntry {
   cyclesCompleted: number
   totalCycles: number
   note?: string
+  sigilId?: string
+  sigilIntent?: string
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark'
