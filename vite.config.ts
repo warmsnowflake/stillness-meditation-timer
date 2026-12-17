@@ -12,7 +12,12 @@ function collectDistFiles(dir: string, rootDir = dir): string[] {
     const st = statSync(full)
     if (st.isDirectory()) {
       results.push(...collectDistFiles(full, rootDir))
-    } else if (st.isFile() && entry !== 'sw.js' && !entry.endsWith('.map')) {
+    } else if (
+      st.isFile() &&
+      entry !== 'sw.js' &&
+      !entry.endsWith('.map') &&
+      !entry.endsWith('.mp4')
+    ) {
       const relPosix = relative(rootDir, full).split(sep).join(posix.sep)
       results.push(`./${relPosix}`)
     }
