@@ -124,29 +124,32 @@ function CountdownRingCanvas({
 
     const cx = cssSize / 2
     const cy = cssSize / 2
-    const radius = 124 * scaleRatio
-    const strokeWidth = Math.max(6, 10 * scaleRatio)
+    const isMini = cssSize < 64
+    const strokeWidth = isMini ? 2.8 : Math.max(6, 10 * scaleRatio)
+    const radius = isMini ? cssSize / 2 - 2.5 : 124 * scaleRatio
 
-    // 1. Subtle 12-hour tick marks inside track for clear analog motion reference
-    for (let i = 0; i < 12; i += 1) {
-      const angle = -Math.PI / 2 + (i * Math.PI * 2) / 12
-      const innerR = radius - (i % 3 === 0 ? 14 : 11.5) * scaleRatio
-      const outerR = radius - 8.5 * scaleRatio
-      ctx.beginPath()
-      ctx.moveTo(cx + Math.cos(angle) * innerR, cy + Math.sin(angle) * innerR)
-      ctx.lineTo(cx + Math.cos(angle) * outerR, cy + Math.sin(angle) * outerR)
-      ctx.strokeStyle = isDark
-        ? 'rgba(235, 235, 245, 0.16)'
-        : 'rgba(60, 60, 67, 0.14)'
-      ctx.lineWidth = Math.max(0.8, (i % 3 === 0 ? 1.6 : 1) * scaleRatio)
-      ctx.lineCap = 'round'
-      ctx.stroke()
+    // 1. Subtle 12-hour tick marks inside track (full-size dial only)
+    if (!isMini) {
+      for (let i = 0; i < 12; i += 1) {
+        const angle = -Math.PI / 2 + (i * Math.PI * 2) / 12
+        const innerR = radius - (i % 3 === 0 ? 14 : 11.5) * scaleRatio
+        const outerR = radius - 8.5 * scaleRatio
+        ctx.beginPath()
+        ctx.moveTo(cx + Math.cos(angle) * innerR, cy + Math.sin(angle) * innerR)
+        ctx.lineTo(cx + Math.cos(angle) * outerR, cy + Math.sin(angle) * outerR)
+        ctx.strokeStyle = isDark
+          ? 'rgba(235, 235, 245, 0.16)'
+          : 'rgba(60, 60, 67, 0.14)'
+        ctx.lineWidth = Math.max(0.8, (i % 3 === 0 ? 1.6 : 1) * scaleRatio)
+        ctx.lineCap = 'round'
+        ctx.stroke()
+      }
     }
 
     // 2. Full background ring track
     ctx.beginPath()
     ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-    ctx.strokeStyle = trackColor
+    ctx.strokeStyle = isMini ? 'rgba(255, 255, 255, 0.24)' : trackColor
     ctx.lineWidth = strokeWidth
     ctx.stroke()
 
@@ -165,19 +168,21 @@ function CountdownRingCanvas({
       ctx.lineCap = 'round'
       ctx.stroke()
 
-      // 4. Crisp analog leading hand dot on the moving tip of the countdown arc
-      const tipX = cx + Math.cos(headAngle) * radius
-      const tipY = cy + Math.sin(headAngle) * radius
+      if (!isMini) {
+        // 4. Crisp analog leading hand dot on the moving tip of the countdown arc
+        const tipX = cx + Math.cos(headAngle) * radius
+        const tipY = cy + Math.sin(headAngle) * radius
 
-      ctx.beginPath()
-      ctx.arc(tipX, tipY, Math.max(4.5, 6.5 * scaleRatio), 0, Math.PI * 2)
-      ctx.fillStyle = activeColor
-      ctx.fill()
+        ctx.beginPath()
+        ctx.arc(tipX, tipY, Math.max(4.5, 6.5 * scaleRatio), 0, Math.PI * 2)
+        ctx.fillStyle = activeColor
+        ctx.fill()
 
-      ctx.beginPath()
-      ctx.arc(tipX, tipY, Math.max(1.8, 2.6 * scaleRatio), 0, Math.PI * 2)
-      ctx.fillStyle = '#ffffff'
-      ctx.fill()
+        ctx.beginPath()
+        ctx.arc(tipX, tipY, Math.max(1.8, 2.6 * scaleRatio), 0, Math.PI * 2)
+        ctx.fillStyle = '#ffffff'
+        ctx.fill()
+      }
     }
 
     ctx.restore()
@@ -234,22 +239,154 @@ export function ActiveSessionModal({
         id="zen-dim-overlay"
         type="button"
         onClick={() => onToggleDim(false)}
-        className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black px-5 text-white/45 focus:outline-none"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black p-1 text-white/40 focus:outline-none"
       >
-        {activeSigil && (
+        {activeSigil ? (
+          <>
+            <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+              <img
+                src={activeSigil.imageUrl}
+                alt={activeSigil.title}
+                className="h-full max-h-full w-full max-w-full object-contain select-none"
+              />
+            </div>
+            <div className="tabular-clock shrink-0 pb-[max(0.35rem,env(safe-area-inset-bottom))] text-xs font-medium text-white/45">
+              {formatClock(remainingSeconds)} · Tap to show controls
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="tabular-clock text-4xl font-light tracking-tight">
+              {formatClock(remainingSeconds)}
+            </div>
+            <div className="mt-2 text-xs">
+              {seg.label} · Tap anywhere to show controls
+            </div>
+          </>
+        )}
+      </button>
+    )
+  }
+
+  // Dedicated Full-Viewport Sigil Gazing View: Sigil fills the screen, minimal bottom bar
+  if (activeSigil && status !== 'completed') {
+    return (
+      <div className="fixed inset-0 z-[45] flex flex-col bg-black text-white">
+        {/* Full-Bleed Sigil Viewing Area */}
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center px-1 pt-[max(0.35rem,env(safe-area-inset-top))] pb-1">
           <img
+            id="active-session-sigil-img"
             src={activeSigil.imageUrl}
             alt={activeSigil.title}
-            className="mb-5 aspect-square w-full max-w-[300px] rounded-2xl object-contain"
+            className="h-full max-h-full w-full max-w-full object-contain select-none"
           />
-        )}
-        <div className="tabular-clock text-4xl font-light tracking-tight">
-          {formatClock(remainingSeconds)}
         </div>
-        <div className="mt-2 text-xs">
-          {seg.label} · Tap anywhere to show controls
+
+        {/* Minimal Single-Row Bottom Timer & Transport Strip */}
+        <div className="shrink-0 px-2.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]">
+          <div className="mx-auto flex h-11 max-w-lg items-center justify-between gap-2 rounded-full bg-white/12 px-2.5 backdrop-blur-md">
+            {/* Compact Ring + Countdown + Phase */}
+            <div className="flex min-w-0 items-center gap-2">
+              <CountdownRingCanvas
+                progress={snapshot.segmentProgress}
+                phase={seg.phase}
+                size={28}
+              />
+              <span
+                id="active-countdown-clock"
+                className="tabular-clock text-base font-bold tracking-tight text-white"
+              >
+                {formatClock(remainingSeconds)}
+              </span>
+              <span
+                className="truncate rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                style={{
+                  backgroundColor: phasePalette.softBgDark,
+                  color: phasePalette.strokeDark,
+                }}
+              >
+                {seg.label}
+                {seg.cycle !== null && seg.totalCycles > 1
+                  ? ` ${seg.cycle}/${seg.totalCycles}`
+                  : ''}
+              </span>
+            </div>
+
+            {/* Minimal Icon Controls */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                id="manual-strike-bell-btn"
+                type="button"
+                onClick={onStrikeBell}
+                className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-amber-400"
+                aria-label="Strike bell manually"
+                title="Strike bell"
+              >
+                <Bell className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                id="zen-dim-btn"
+                type="button"
+                onClick={() => onToggleDim(true)}
+                className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white/85"
+                aria-label="Hide controls"
+                title="Hide controls"
+              >
+                <Moon className="h-3.5 w-3.5" />
+              </button>
+
+              {(cyclePhases.length > 1 || preset.repeatCount > 1) && (
+                <button
+                  id="skip-phase-btn"
+                  type="button"
+                  onClick={onSkip}
+                  className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white/85"
+                  aria-label="Skip phase"
+                  title="Skip phase"
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              {status === 'running' ? (
+                <button
+                  id="pause-session-btn"
+                  type="button"
+                  onClick={onPause}
+                  className="ios-press flex h-8 w-10 items-center justify-center rounded-full text-white"
+                  style={{ backgroundColor: 'var(--ios-amber)' }}
+                  aria-label="Pause session"
+                >
+                  <Pause className="h-4 w-4 fill-current" />
+                </button>
+              ) : (
+                <button
+                  id="resume-session-btn"
+                  type="button"
+                  onClick={onResume}
+                  className="ios-press flex h-8 w-10 items-center justify-center rounded-full text-white"
+                  style={{ backgroundColor: 'var(--ios-green)' }}
+                  aria-label="Resume session"
+                >
+                  <Play className="ml-0.5 h-4 w-4 fill-current" />
+                </button>
+              )}
+
+              <button
+                id="end-session-btn"
+                type="button"
+                onClick={() => onFinish(true)}
+                className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white/85"
+                aria-label="End session"
+                title="End session"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </button>
+            </div>
+          </div>
         </div>
-      </button>
+      </div>
     )
   }
 
@@ -387,125 +524,56 @@ export function ActiveSessionModal({
               )}
             </div>
 
-            {activeSigil ? (
-              <>
-                {/* Sigil Artwork & Sacred Intent Gazing Focus */}
+            {/* Standard Hardware-Accelerated Analog Countdown Dial */}
+            <div className="relative mt-2 flex h-72 w-72 items-center justify-center">
+              <CountdownRingCanvas
+                progress={snapshot.segmentProgress}
+                phase={seg.phase}
+              />
+
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                 <div
-                  className="w-full max-w-[248px] overflow-hidden rounded-2xl border p-1.5 shadow-md sm:max-w-[272px]"
-                  style={{
-                    borderColor: 'var(--ios-separator)',
-                    backgroundColor: '#0b0b0d',
-                  }}
+                  id="active-countdown-clock"
+                  className="tabular-clock text-5xl font-semibold tracking-tight"
                 >
-                  <img
-                    id="active-session-sigil-img"
-                    src={activeSigil.imageUrl}
-                    alt={activeSigil.title}
-                    className="aspect-square w-full rounded-xl object-contain"
-                  />
+                  {formatClock(remainingSeconds)}
                 </div>
-                <p
-                  className="mt-2 max-w-xs text-center text-xs font-medium"
+                <div
+                  className="mt-1.5 text-xs font-medium"
                   style={{ color: 'var(--ios-label-secondary)' }}
                 >
-                  {activeSigil.intent}
-                </p>
-
-                {/* Compact Analog Countdown Ring + Clock Below Sigil */}
-                <div className="relative mt-2.5 flex items-center justify-center">
-                  <CountdownRingCanvas
-                    progress={snapshot.segmentProgress}
-                    phase={seg.phase}
-                    size={126}
-                  />
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <div
-                      id="active-countdown-clock"
-                      className="tabular-clock text-2xl font-bold tracking-tight"
-                    >
-                      {formatClock(remainingSeconds)}
-                    </div>
-                    {cyclePhases.length >= 2 && seg.cycle !== null && (
-                      <div
-                        aria-label="Current phase in cycle"
-                        className="mt-1 flex items-center gap-1"
-                      >
-                        {cyclePhases.map((cp) => {
-                          const isCurrent = cp.kind === seg.phase
-                          const cpPal = getPhasePalette(cp.kind)
-                          const dotColor = isDark
-                            ? cpPal.strokeDark
-                            : cpPal.strokeLight
-                          return (
-                            <span
-                              key={cp.kind}
-                              className="h-1 rounded-full transition-all"
-                              style={{
-                                width: isCurrent ? '12px' : '4px',
-                                backgroundColor: isCurrent
-                                  ? dotColor
-                                  : 'var(--ios-fill)',
-                              }}
-                            />
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  {status === 'paused' ? 'Paused' : 'In Stillness'}
                 </div>
-              </>
-            ) : (
-              /* Standard Hardware-Accelerated Analog Countdown Dial */
-              <div className="relative mt-2 flex h-72 w-72 items-center justify-center">
-                <CountdownRingCanvas
-                  progress={snapshot.segmentProgress}
-                  phase={seg.phase}
-                />
 
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
+                {cyclePhases.length >= 2 && seg.cycle !== null && (
                   <div
-                    id="active-countdown-clock"
-                    className="tabular-clock text-5xl font-semibold tracking-tight"
+                    aria-label="Current phase in cycle"
+                    className="mt-2.5 flex items-center gap-1.5"
                   >
-                    {formatClock(remainingSeconds)}
+                    {cyclePhases.map((cp) => {
+                      const isCurrent = cp.kind === seg.phase
+                      const cpPal = getPhasePalette(cp.kind)
+                      const dotColor = isDark
+                        ? cpPal.strokeDark
+                        : cpPal.strokeLight
+                      return (
+                        <span
+                          key={cp.kind}
+                          className="h-1.5 rounded-full transition-all"
+                          style={{
+                            width: isCurrent ? '16px' : '6px',
+                            backgroundColor: isCurrent
+                              ? dotColor
+                              : 'var(--ios-fill)',
+                          }}
+                        />
+                      )
+                    })}
                   </div>
-                  <div
-                    className="mt-1.5 text-xs font-medium"
-                    style={{ color: 'var(--ios-label-secondary)' }}
-                  >
-                    {status === 'paused' ? 'Paused' : 'In Stillness'}
-                  </div>
-
-                  {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
-                  {cyclePhases.length >= 2 && seg.cycle !== null && (
-                    <div
-                      aria-label="Current phase in cycle"
-                      className="mt-2.5 flex items-center gap-1.5"
-                    >
-                      {cyclePhases.map((cp) => {
-                        const isCurrent = cp.kind === seg.phase
-                        const cpPal = getPhasePalette(cp.kind)
-                        const dotColor = isDark
-                          ? cpPal.strokeDark
-                          : cpPal.strokeLight
-                        return (
-                          <span
-                            key={cp.kind}
-                            className="h-1.5 rounded-full transition-all"
-                            style={{
-                              width: isCurrent ? '16px' : '6px',
-                              backgroundColor: isCurrent
-                                ? dotColor
-                                : 'var(--ios-fill)',
-                            }}
-                          />
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
-            )}
+            </div>
 
             {/* Up Next Pill */}
             <div
