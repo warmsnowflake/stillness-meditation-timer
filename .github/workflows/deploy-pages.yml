@@ -18,23 +18,36 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout repository with branches
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Setup Node 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: "npm"
-      - name: Install dependencies
-        run: npm ci
-      - name: Run unit tests & build PWA
-        run: npm test && npm run build
+      - name: Install dependencies & build live main (/)
+        run: |
+          npm ci
+          npm test && npm run build
+          rm -rf /tmp/pages-site
+          cp -R ./dist /tmp/pages-site
+      - name: Build feat/daily-sigil into /preview/ if branch exists
+        run: |
+          if git show-ref --verify --quiet refs/remotes/origin/feat/daily-sigil; then
+            git checkout -f origin/feat/daily-sigil
+            npm ci
+            STILLNESS_CACHE_PREFIX=stillness-preview npm test && STILLNESS_CACHE_PREFIX=stillness-preview npm run build
+            rm -f ./dist/*.mp4
+            cp -R ./dist /tmp/pages-site/preview
+          fi
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v4
         with:
-          path: "./dist"
+          path: "/tmp/pages-site"
 
   deploy:
     needs: build
