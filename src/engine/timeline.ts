@@ -9,6 +9,7 @@ import {
   inferPhaseCount,
   presetToCalculatorFormula,
 } from './formulaParser'
+import { buildLivingSoulTimeline, sanitizeLivingSoulConfig } from './livingSoul'
 
 export interface ActiveCyclePhase {
   index: 1 | 2 | 3 | 4
@@ -74,6 +75,10 @@ export function getFinalActivePhaseBell(preset: MeditationPreset): BellCue {
 }
 
 export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[] {
+  if (preset.livingSoul) {
+    return buildLivingSoulTimeline(preset, preset.livingSoul)
+  }
+
   const segments: TimelineSegment[] = []
   const repeats = Math.max(1, Math.min(99, Math.floor(preset.repeatCount || 1)))
   const prepDuration = Math.max(0, Math.floor(preset.prepSeconds || 0))
@@ -299,5 +304,9 @@ export function formatHumanDuration(totalSeconds: number): string {
 }
 
 export function formatPresetFormula(preset: MeditationPreset): string {
+  if (preset.livingSoul) {
+    const ls = sanitizeLivingSoulConfig(preset.livingSoul)
+    return `${ls.cleansingBreaths} Cleanse · (1→${ls.peakCount}→1 @ 1:2)×${ls.pyramidLoops} · ${ls.restBreaths} Rest`
+  }
   return presetToCalculatorFormula(preset)
 }

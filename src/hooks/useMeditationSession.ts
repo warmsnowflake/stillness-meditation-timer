@@ -216,7 +216,21 @@ export function useMeditationSession({
 
   const skipSegment = useCallback(() => {
     if (status !== 'running' && status !== 'paused') return
-    const nextOffsetMs = snapshot.activeSegment.endOffsetMs
+    let nextOffsetMs = snapshot.activeSegment.endOffsetMs
+
+    // During Living Soul pyramid breathwork, Skip jumps cleanly to the next major stage
+    const lsMeta = snapshot.activeSegment.livingSoulMeta
+    if (lsMeta) {
+      const nextStageSeg = segments.find(
+        (s) =>
+          s.startOffsetMs > snapshot.activeSegment.startOffsetMs &&
+          s.livingSoulMeta?.stageKey !== lsMeta.stageKey,
+      )
+      nextOffsetMs = nextStageSeg
+        ? nextStageSeg.startOffsetMs
+        : (segments[segments.length - 1]?.endOffsetMs ?? nextOffsetMs)
+    }
+
     accumulatedMsRef.current = nextOffsetMs
     anchorTimeRef.current = performance.now()
     bellEngine.seekSessionTrack(nextOffsetMs / 1000)

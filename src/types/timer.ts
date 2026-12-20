@@ -48,6 +48,51 @@ export interface MeditationPreset {
   coolDownSeconds: number
   /** Suppresses the final phase's transition bell when coolDownSeconds === 0 so only endBell rings */
   suppressFinalIntervalBell: boolean
+  /** Optional Living Soul 1:2 pyramid breathwork sequence configuration */
+  livingSoul?: LivingSoulConfig
+}
+
+export type LivingSoulStageKind =
+  | 'cleansing'
+  | 'ascending'
+  | 'descending'
+  | 'rest'
+
+export type LivingSoulChimeMode = 'stage-chimes' | 'breath-turns' | 'silent'
+
+export interface LivingSoulConfig {
+  /** Opening cleansing breaths before the pyramid (default: 3) */
+  cleansingBreaths: number
+  /** Peak inhale count of the 1:2 pyramid (default: 7 -> 7 in / 14 out) */
+  peakCount: number
+  /** Number of times to loop [Ascending 1..peak + Descending peak..1] (default: 1) */
+  pyramidLoops: number
+  /** Closing natural resting breaths (default: 10) */
+  restBreaths: number
+  /** Duration in seconds of 1 breath count (default: 1.0s) */
+  secondsPerCount: number
+  /** Audio chime density during the pyramid sequence */
+  chimeMode: LivingSoulChimeMode
+}
+
+export interface LivingSoulSegmentMeta {
+  stage: LivingSoulStageKind
+  /** Grouping key so Skip jumps cleanly to the next major stage */
+  stageKey: string
+  stageLabel: string
+  direction: 'inhale' | 'exhale'
+  /** Count target for this half-breath (e.g. 7 on inhale, 14 on exhale) */
+  targetCounts: number
+  inhaleCounts: number
+  exhaleCounts: number
+  secondsPerCount: number
+  /** 1-based breath index within current stage (e.g. 1..3, 1..7, 1..10) */
+  stepIndexInStage: number
+  totalStepsInStage: number
+  peakCount: number
+  /** 1-based loop index during ascending/descending, null during cleansing/rest */
+  loopIndex: number | null
+  totalLoops: number
 }
 
 export type SessionPhaseKind =
@@ -72,6 +117,8 @@ export interface TimelineSegment {
   onEnterBell: BellCue | null
   /** Bell rung when this segment finishes */
   onCompleteBell: BellCue | null
+  /** Optional Living Soul 1:2 pyramid breath metadata */
+  livingSoulMeta?: LivingSoulSegmentMeta
 }
 
 export interface DailySigilItem {
@@ -112,6 +159,7 @@ export type SeasonMode =
 
 export type BreathVisualMode =
   | 'off'
+  | 'living-soul'
   | 'heart-coherence'
   | 'fibonacci'
   | 'phase-orbit'

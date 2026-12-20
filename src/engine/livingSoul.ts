@@ -1,0 +1,396 @@
+import type {
+  BellCue,
+  LivingSoulConfig,
+  LivingSoulSegmentMeta,
+  LivingSoulStageKind,
+  MeditationPreset,
+  TimelineSegment,
+} from '../types/timer'
+
+const LIVING_SOUL_STORAGE_KEY = 'stillness_living_soul_config_v1'
+
+export const DEFAULT_LIVING_SOUL_CONFIG: LivingSoulConfig = {
+  cleansingBreaths: 3,
+  peakCount: 7,
+  pyramidLoops: 1,
+  restBreaths: 10,
+  secondsPerCount: 1.0,
+  chimeMode: 'stage-chimes',
+}
+
+/** Cleansing breath counts: deep 1:2 grounding breath (3 in / 6 out) */
+export const CLEANSING_INHALE_COUNTS = 3
+export const CLEANSING_EXHALE_COUNTS = 6
+
+/** Natural resting breath counts: effortless gentle rhythm (4 in / 4 out) */
+export const REST_INHALE_COUNTS = 4
+export const REST_EXHALE_COUNTS = 4
+
+export function sanitizeLivingSoulConfig(
+  raw?: Partial<LivingSoulConfig> | null,
+): LivingSoulConfig {
+  const cleansingBreaths = Math.max(
+    1,
+    Math.min(12, Math.round(raw?.cleansingBreaths ?? DEFAULT_LIVING_SOUL_CONFIG.cleansingBreaths)),
+  )
+  const peakCount = Math.max(
+    3,
+    Math.min(10, Math.round(raw?.peakCount ?? DEFAULT_LIVING_SOUL_CONFIG.peakCount)),
+  )
+  const pyramidLoops = Math.max(
+    1,
+    Math.min(12, Math.round(raw?.pyramidLoops ?? DEFAULT_LIVING_SOUL_CONFIG.pyramidLoops)),
+  )
+  const restBreaths = Math.max(
+    1,
+    Math.min(30, Math.round(raw?.restBreaths ?? DEFAULT_LIVING_SOUL_CONFIG.restBreaths)),
+  )
+  const secondsPerCount = Math.max(
+    0.6,
+    Math.min(2.5, Number((raw?.secondsPerCount ?? DEFAULT_LIVING_SOUL_CONFIG.secondsPerCount).toFixed(2))),
+  )
+  const chimeMode =
+    raw?.chimeMode === 'breath-turns' ||
+    raw?.chimeMode === 'silent' ||
+    raw?.chimeMode === 'stage-chimes'
+      ? raw.chimeMode
+      : DEFAULT_LIVING_SOUL_CONFIG.chimeMode
+
+  return {
+    cleansingBreaths,
+    peakCount,
+    pyramidLoops,
+    restBreaths,
+    secondsPerCount,
+    chimeMode,
+  }
+}
+
+export function loadLivingSoulConfig(): LivingSoulConfig {
+  if (typeof window === 'undefined') return DEFAULT_LIVING_SOUL_CONFIG
+  try {
+    const raw = window.localStorage.getItem(LIVING_SOUL_STORAGE_KEY)
+    if (!raw) return DEFAULT_LIVING_SOUL_CONFIG
+    const parsed = JSON.parse(raw) as Partial<LivingSoulConfig>
+    return sanitizeLivingSoulConfig(parsed)
+  } catch {
+    return DEFAULT_LIVING_SOUL_CONFIG
+  }
+}
+
+export function saveLivingSoulConfig(config: LivingSoulConfig): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      LIVING_SOUL_STORAGE_KEY,
+      JSON.stringify(sanitizeLivingSoulConfig(config)),
+    )
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export interface LivingSoulSummary {
+  cleansingSeconds: number
+  singleLoopSeconds: number
+  allLoopsSeconds: number
+  restSeconds: number
+  totalSeconds: number
+  totalBreaths: number
+  pyramidBreathsPerLoop: number
+}
+
+export function computeLivingSoulSummary(
+  rawConfig: LivingSoulConfig,
+): LivingSoulSummary {
+  const cfg = sanitizeLivingSoulConfig(rawConfig)
+  const cleansingCounts =
+    cfg.cleansingBreaths * (CLEANSING_INHALE_COUNTS + CLEANSING_EXHALE_COUNTS)
+
+  // Sum of 1..peakCount = peakCount * (peakCount + 1) / 2; each rung has (n + 2n) = 3n counts
+  const halfPyramidInhaleSum = (cfg.peakCount * (cfg.peakCount + 1)) / 2
+  const singleAscendingCounts = halfPyramidInhaleSum * 3
+  const singleDescendingCounts = halfPyramidInhaleSum * 3
+  const singleLoopCounts = singleAscendingCounts + singleDescendingCounts
+  const allLoopsCounts = singleLoopCounts * cfg.pyramidLoops
+
+  const restCounts = cfg.restBreaths * (REST_INHALE_COUNTS + REST_EXHALE_COUNTS)
+
+  const cleansingSeconds = cleansingCounts * cfg.secondsPerCount
+  const singleLoopSeconds = singleLoopCounts * cfg.secondsPerCount
+  const allLoopsSeconds = allLoopsCounts * cfg.secondsPerCount
+  const restSeconds = restCounts * cfg.secondsPerCount
+  const totalSeconds = cleansingSeconds + allLoopsSeconds + restSeconds
+
+  const pyramidBreathsPerLoop = cfg.peakCount * 2
+  const totalBreaths =
+    cfg.cleansingBreaths +
+    pyramidBreathsPerLoop * cfg.pyramidLoops +
+    cfg.restBreaths
+
+  return {
+    cleansingSeconds,
+    singleLoopSeconds,
+    allLoopsSeconds,
+    restSeconds,
+    totalSeconds,
+    totalBreaths,
+    pyramidBreathsPerLoop,
+  }
+}
+
+/**
+ * Builds a complete MeditationPreset representing the Living Soul 1:2 Pyramid Breathwork
+ * so it plays seamlessly through the foreground iOS audio track, MediaSession, and Mindful Log.
+ */
+export function createLivingSoulPreset(rawConfig: LivingSoulConfig): MeditationPreset {
+  const cfg = sanitizeLivingSoulConfig(rawConfig)
+  const silent: BellCue = { sound: 'silent', strikes: 1 }
+  const isSilent = cfg.chimeMode === 'silent'
+
+  return {
+    id: 'living-soul-breathwork',
+    name:
+      cfg.pyramidLoops > 1
+        ? `Living Soul Breathwork (${cfg.pyramidLoops}× Pyramid)`
+        : 'Living Soul Breathwork',
+    phaseCount: 2,
+    prepSeconds: 0,
+    startBell: isSilent ? silent : { sound: 'tibetan-bowl', strikes: 1 },
+    interval1Label: 'Breathe In',
+    interval1Seconds: Math.max(1, Math.round(cfg.secondsPerCount)),
+    interval1Bell: isSilent ? silent : { sound: 'crystal-bowl', strikes: 1 },
+    interval2Label: 'Breathe Out',
+    interval2Seconds: Math.max(2, Math.round(cfg.secondsPerCount * 2)),
+    interval2Bell: isSilent ? silent : { sound: 'tingsha', strikes: 1 },
+    repeatCount: cfg.pyramidLoops,
+    endBell: isSilent ? silent : { sound: 'tibetan-bowl', strikes: 3 },
+    coolDownSeconds: 0,
+    suppressFinalIntervalBell: true,
+    livingSoul: cfg,
+  }
+}
+
+/**
+ * Expands the 5-part Living Soul Breathwork sequence into exact TimelineSegments:
+ * 1. 3 Cleansing Breaths
+ * 2. Ascending Phase: 1 in (2 out) -> 7 in (14 out)  \
+ * 3. Descending Phase: 7 in (14 out) -> 1 in (2 out) /  × pyramidLoops
+ * 5. Rest for 10 Breaths
+ */
+export function buildLivingSoulTimeline(
+  preset: MeditationPreset,
+  rawConfig: LivingSoulConfig,
+): TimelineSegment[] {
+  const cfg = sanitizeLivingSoulConfig(rawConfig)
+  const segments: TimelineSegment[] = []
+  let cursorMs = 0
+
+  const isSilent = cfg.chimeMode === 'silent'
+  const withBreathTurnTicks = cfg.chimeMode === 'breath-turns'
+
+  const openingCue: BellCue | null = isSilent
+    ? null
+    : preset.startBell.sound === 'silent'
+      ? null
+      : preset.startBell
+  const ascStageCue: BellCue | null = isSilent
+    ? null
+    : { sound: 'crystal-bowl', strikes: 1 }
+  const descStageCue: BellCue | null = isSilent
+    ? null
+    : { sound: 'tingsha', strikes: 1 }
+  const restStageCue: BellCue | null = isSilent
+    ? null
+    : { sound: 'tibetan-bowl', strikes: 1 }
+  const turnTickCue: BellCue | null = withBreathTurnTicks
+    ? { sound: 'zen-woodblock', strikes: 1 }
+    : null
+  const closingCue: BellCue | null = isSilent
+    ? null
+    : preset.endBell.sound === 'silent'
+      ? null
+      : preset.endBell
+
+  const pushBreathPair = (opts: {
+    idPrefix: string
+    stage: LivingSoulStageKind
+    stageKey: string
+    stageLabel: string
+    inhaleCounts: number
+    exhaleCounts: number
+    stepIndexInStage: number
+    totalStepsInStage: number
+    loopIndex: number | null
+    stageStartCue: BellCue | null
+    isVeryLastBreath: boolean
+  }) => {
+    const inhaleMs = Math.max(200, Math.round(opts.inhaleCounts * cfg.secondsPerCount * 1000))
+    const exhaleMs = Math.max(200, Math.round(opts.exhaleCounts * cfg.secondsPerCount * 1000))
+
+    const baseMeta: Omit<
+      LivingSoulSegmentMeta,
+      'direction' | 'targetCounts'
+    > = {
+      stage: opts.stage,
+      stageKey: opts.stageKey,
+      stageLabel: opts.stageLabel,
+      inhaleCounts: opts.inhaleCounts,
+      exhaleCounts: opts.exhaleCounts,
+      secondsPerCount: cfg.secondsPerCount,
+      stepIndexInStage: opts.stepIndexInStage,
+      totalStepsInStage: opts.totalStepsInStage,
+      peakCount: cfg.peakCount,
+      loopIndex: opts.loopIndex,
+      totalLoops: cfg.pyramidLoops,
+    }
+
+    const inhaleLabel =
+      opts.stage === 'cleansing'
+        ? `Cleansing Breath ${opts.stepIndexInStage}/${opts.totalStepsInStage} · In (${opts.inhaleCounts})`
+        : opts.stage === 'rest'
+          ? `Rest Breath ${opts.stepIndexInStage}/${opts.totalStepsInStage} · In`
+          : `${opts.stage === 'ascending' ? 'Ascending' : 'Descending'} · In ${opts.inhaleCounts} (Out ${opts.exhaleCounts})`
+
+    const exhaleLabel =
+      opts.stage === 'cleansing'
+        ? `Cleansing Breath ${opts.stepIndexInStage}/${opts.totalStepsInStage} · Out (${opts.exhaleCounts})`
+        : opts.stage === 'rest'
+          ? `Rest Breath ${opts.stepIndexInStage}/${opts.totalStepsInStage} · Out`
+          : `${opts.stage === 'ascending' ? 'Ascending' : 'Descending'} · Out ${opts.exhaleCounts} (In ${opts.inhaleCounts})`
+
+    // Inhale half-segment
+    const inStart = cursorMs
+    const inEnd = inStart + inhaleMs
+    cursorMs = inEnd
+    segments.push({
+      id: `${opts.idPrefix}-in`,
+      phase: 'interval1',
+      label: inhaleLabel,
+      durationSeconds: inhaleMs / 1000,
+      startOffsetMs: inStart,
+      endOffsetMs: inEnd,
+      cycle: opts.loopIndex,
+      totalCycles: cfg.pyramidLoops,
+      onEnterBell: opts.stageStartCue ?? turnTickCue,
+      onCompleteBell: null,
+      livingSoulMeta: {
+        ...baseMeta,
+        direction: 'inhale',
+        targetCounts: opts.inhaleCounts,
+      },
+    })
+
+    // Exhale half-segment
+    const outStart = cursorMs
+    const outEnd = outStart + exhaleMs
+    cursorMs = outEnd
+    segments.push({
+      id: `${opts.idPrefix}-out`,
+      phase: 'interval2',
+      label: exhaleLabel,
+      durationSeconds: exhaleMs / 1000,
+      startOffsetMs: outStart,
+      endOffsetMs: outEnd,
+      cycle: opts.loopIndex,
+      totalCycles: cfg.pyramidLoops,
+      onEnterBell: turnTickCue,
+      onCompleteBell: opts.isVeryLastBreath ? closingCue : null,
+      livingSoulMeta: {
+        ...baseMeta,
+        direction: 'exhale',
+        targetCounts: opts.exhaleCounts,
+      },
+    })
+  }
+
+  // 1. Cleansing Breaths (default: 3)
+  for (let b = 1; b <= cfg.cleansingBreaths; b += 1) {
+    pushBreathPair({
+      idPrefix: `ls-clean-${b}`,
+      stage: 'cleansing',
+      stageKey: 'cleansing',
+      stageLabel: 'Cleansing Breaths',
+      inhaleCounts: CLEANSING_INHALE_COUNTS,
+      exhaleCounts: CLEANSING_EXHALE_COUNTS,
+      stepIndexInStage: b,
+      totalStepsInStage: cfg.cleansingBreaths,
+      loopIndex: null,
+      stageStartCue: b === 1 ? openingCue : null,
+      isVeryLastBreath: false,
+    })
+  }
+
+  // 2 & 3 & 4. Ascending (1 -> peak) + Descending (peak -> 1) × pyramidLoops
+  for (let loop = 1; loop <= cfg.pyramidLoops; loop += 1) {
+    for (let n = 1; n <= cfg.peakCount; n += 1) {
+      pushBreathPair({
+        idPrefix: `ls-L${loop}-asc-${n}`,
+        stage: 'ascending',
+        stageKey: `asc-${loop}`,
+        stageLabel: 'Ascending Phase',
+        inhaleCounts: n,
+        exhaleCounts: n * 2,
+        stepIndexInStage: n,
+        totalStepsInStage: cfg.peakCount,
+        loopIndex: loop,
+        stageStartCue: n === 1 ? ascStageCue : null,
+        isVeryLastBreath: false,
+      })
+    }
+
+    for (let n = cfg.peakCount; n >= 1; n -= 1) {
+      const stepIdx = cfg.peakCount - n + 1
+      pushBreathPair({
+        idPrefix: `ls-L${loop}-desc-${n}`,
+        stage: 'descending',
+        stageKey: `desc-${loop}`,
+        stageLabel: 'Descending Phase',
+        inhaleCounts: n,
+        exhaleCounts: n * 2,
+        stepIndexInStage: stepIdx,
+        totalStepsInStage: cfg.peakCount,
+        loopIndex: loop,
+        stageStartCue: stepIdx === 1 ? descStageCue : null,
+        isVeryLastBreath: false,
+      })
+    }
+  }
+
+  // 5. Rest for 10 Breaths (default: 10)
+  for (let r = 1; r <= cfg.restBreaths; r += 1) {
+    pushBreathPair({
+      idPrefix: `ls-rest-${r}`,
+      stage: 'rest',
+      stageKey: 'rest',
+      stageLabel: `Rest · ${cfg.restBreaths} Breaths`,
+      inhaleCounts: REST_INHALE_COUNTS,
+      exhaleCounts: REST_EXHALE_COUNTS,
+      stepIndexInStage: r,
+      totalStepsInStage: cfg.restBreaths,
+      loopIndex: null,
+      stageStartCue: r === 1 ? restStageCue : null,
+      isVeryLastBreath: r === cfg.restBreaths,
+    })
+  }
+
+  return segments
+}
+
+/**
+ * Computes the live 1-based count index (1..targetCounts) within a half-breath segment
+ * so the Living Soul Visualizer paces every count accurately.
+ */
+export function computeLiveBreathCount(
+  segmentProgress: number,
+  targetCounts: number,
+): { currentCount: number; intraCountProgress: number } {
+  const safeTargets = Math.max(1, targetCounts)
+  const p = Math.max(0, Math.min(0.999999, segmentProgress))
+  const exact = p * safeTargets
+  const zeroBased = Math.floor(exact)
+  return {
+    currentCount: Math.min(safeTargets, zeroBased + 1),
+    intraCountProgress: exact - zeroBased,
+  }
+}

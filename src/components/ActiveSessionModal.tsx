@@ -26,6 +26,7 @@ import type {
   SessionPhaseKind,
 } from '../types/timer'
 import { computeBreathKinematics } from '../engine/breathVisuals'
+import { computeLiveBreathCount } from '../engine/livingSoul'
 import { BreathworkVisualizerCanvas } from './BreathworkVisualizerCanvas'
 import { MindscapeSelectorCard } from './MindscapeSelectorCard'
 
@@ -240,6 +241,10 @@ export function ActiveSessionModal({
   const remainingSeconds = snapshot.segmentRemainingMs / 1000
   const totalRemainingSeconds = snapshot.totalRemainingMs / 1000
   const seg = snapshot.activeSegment
+  const lsMeta = seg.livingSoulMeta
+  const lsLiveBeat = lsMeta
+    ? computeLiveBreathCount(snapshot.segmentProgress, lsMeta.targetCounts)
+    : null
   const visualMode = settings.breathVisual ?? 'off'
   const musicActive = (settings.ambientMusic ?? 'off') !== 'off'
   const breathKin = computeBreathKinematics(
@@ -248,6 +253,10 @@ export function ActiveSessionModal({
     snapshot.segmentProgress,
     snapshot.totalElapsedMs,
   )
+  const activeCueLabel =
+    lsMeta && lsLiveBeat
+      ? `${lsMeta.direction === 'inhale' ? 'Breathe In' : 'Breathe Out'} · Count ${lsLiveBeat.currentCount} of ${lsMeta.targetCounts}`
+      : breathKin.cueLabel
   const isDark =
     typeof document !== 'undefined' &&
     document.documentElement.classList.contains('dark')
@@ -279,10 +288,12 @@ export function ActiveSessionModal({
         ) : (
           <>
             <div className="tabular-clock text-4xl font-light tracking-tight">
-              {formatClock(remainingSeconds)}
+              {lsMeta && lsLiveBeat
+                ? `${lsLiveBeat.currentCount} / ${lsMeta.targetCounts}`
+                : formatClock(remainingSeconds)}
             </div>
             <div className="mt-2 text-xs">
-              {seg.label} · Tap anywhere to show controls
+              {activeCueLabel} · Tap anywhere to show controls
             </div>
           </>
         )}
@@ -312,6 +323,7 @@ export function ActiveSessionModal({
                 phaseCount={phaseCount}
                 segmentProgress={snapshot.segmentProgress}
                 totalElapsedMs={snapshot.totalElapsedMs}
+                livingSoulMeta={lsMeta}
                 size={68}
                 forceDark
               />
@@ -320,7 +332,7 @@ export function ActiveSessionModal({
                   className="text-[11px] font-bold"
                   style={{ color: phasePalette.strokeDark }}
                 >
-                  {breathKin.cueLabel}
+                  {activeCueLabel}
                 </div>
                 <div className="text-[10px] text-white/60">
                   {phaseCount === 1 ? 'Coherence Pacer' : `${phaseCount}-Phase Breath`}
@@ -638,7 +650,7 @@ export function ActiveSessionModal({
         ) : (
           <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center">
             {/* Cycle & Phase Badge */}
-            <div className="mb-2.5 flex items-center gap-2">
+            <div className="mb-2.5 flex flex-wrap items-center justify-center gap-2">
               <span
                 className="rounded-full px-3 py-1 text-xs font-semibold"
                 style={{
@@ -646,20 +658,35 @@ export function ActiveSessionModal({
                   color: badgeColor,
                 }}
               >
-                {seg.label}
+                {lsMeta ? lsMeta.stageLabel : seg.label}
               </span>
-              {seg.cycle !== null && (
+              {lsMeta ? (
                 <span
                   className="rounded-full px-3 py-1 text-xs font-semibold"
                   style={{ backgroundColor: 'var(--ios-fill)' }}
                 >
-                  Cycle {seg.cycle} of {seg.totalCycles}
+                  {lsMeta.stage === 'ascending' || lsMeta.stage === 'descending'
+                    ? `${lsMeta.inhaleCounts} In : ${lsMeta.exhaleCounts} Out${
+                        lsMeta.totalLoops > 1 && lsMeta.loopIndex !== null
+                          ? ` · Loop ${lsMeta.loopIndex}/${lsMeta.totalLoops}`
+                          : ''
+                      }`
+                    : `Breath ${lsMeta.stepIndexInStage} of ${lsMeta.totalStepsInStage}`}
                 </span>
+              ) : (
+                seg.cycle !== null && (
+                  <span
+                    className="rounded-full px-3 py-1 text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--ios-fill)' }}
+                  >
+                    Cycle {seg.cycle} of {seg.totalCycles}
+                  </span>
+                )
               )}
             </div>
 
             {visualMode !== 'off' ? (
-              /* Phase-Aware Breathwork Visualization (Heart Coherence / Fibonacci / Phase Orbit) */
+              /* Phase-Aware Breathwork Visualization (Living Soul / Heart Coherence / Fibonacci / Phase Orbit) */
               <div className="flex flex-col items-center">
                 <BreathworkVisualizerCanvas
                   mode={visualMode}
@@ -667,6 +694,7 @@ export function ActiveSessionModal({
                   phaseCount={phaseCount}
                   segmentProgress={snapshot.segmentProgress}
                   totalElapsedMs={snapshot.totalElapsedMs}
+                  livingSoulMeta={lsMeta}
                   size={272}
                 />
 
@@ -675,7 +703,7 @@ export function ActiveSessionModal({
                     className="text-sm font-semibold"
                     style={{ color: badgeColor }}
                   >
-                    {status === 'paused' ? 'Paused' : breathKin.cueLabel}
+                    {status === 'paused' ? 'Paused' : activeCueLabel}
                   </div>
                   <div
                     id="active-countdown-clock"

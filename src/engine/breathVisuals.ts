@@ -19,6 +19,12 @@ export const BREATH_VISUAL_CATALOG: BreathVisualOption[] = [
     subtitle: 'Minimalist analog countdown circle',
   },
   {
+    id: 'living-soul',
+    label: 'Living Soul 1:2 Pyramid',
+    shortLabel: 'Living Soul',
+    subtitle: '1:2 inhale/exhale dual-arc orb, live beat counter & 1→7→1 pyramid',
+  },
+  {
     id: 'heart-coherence',
     label: 'Heart Coherence (HeartMath)',
     shortLabel: 'Heart Coherence',

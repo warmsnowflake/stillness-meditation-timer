@@ -9,11 +9,13 @@ import {
   Sparkles,
   Sun,
   Timer,
+  Wind,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ActiveSessionModal } from './components/ActiveSessionModal'
 import { DailySigilView } from './components/DailySigilView'
 import { JournalStatsView } from './components/JournalStatsView'
+import { LivingSoulView } from './components/LivingSoulView'
 import { PresetsView } from './components/PresetsView'
 import { SeasonalBackdrop } from './components/SeasonalBackdrop'
 import { SettingsSheet } from './components/SettingsSheet'
@@ -25,6 +27,11 @@ import {
   saveCustomDailySigils,
   saveDailySigilTimerPreset,
 } from './data/dailySigils'
+import {
+  createLivingSoulPreset,
+  loadLivingSoulConfig,
+  saveLivingSoulConfig,
+} from './engine/livingSoul'
 import { resolveActiveSeason, SEASONS_CATALOG } from './engine/seasons'
 import { useMeditationSession } from './hooks/useMeditationSession'
 import {
@@ -36,13 +43,14 @@ import {
 import type {
   AppSettings,
   DailySigilItem,
+  LivingSoulConfig,
   MeditationPreset,
   PersistedAppState,
   SeasonMode,
   SessionLogEntry,
 } from './types/timer'
 
-type ActiveTab = 'timer' | 'sigil' | 'presets' | 'journal'
+type ActiveTab = 'timer' | 'living-soul' | 'sigil' | 'presets' | 'journal'
 
 const SEASON_CYCLE: SeasonMode[] = [
   'autumn',
@@ -78,6 +86,9 @@ export function App() {
   const [sigilTimerPreset, setSigilTimerPreset] = useState<MeditationPreset>(
     () => loadDailySigilTimerPreset(DAILY_SIGILS_CATALOG[0]),
   )
+  const [livingSoulConfig, setLivingSoulConfig] = useState<LivingSoulConfig>(
+    () => loadLivingSoulConfig(),
+  )
   const [activeTab, setActiveTab] = useState<ActiveTab>('timer')
   const [showSettings, setShowSettings] = useState(false)
   const [isDarkTheme, setIsDarkTheme] = useState(false)
@@ -93,6 +104,10 @@ export function App() {
   useEffect(() => {
     saveDailySigilTimerPreset(sigilTimerPreset)
   }, [sigilTimerPreset])
+
+  useEffect(() => {
+    saveLivingSoulConfig(livingSoulConfig)
+  }, [livingSoulConfig])
 
   // Sync light/dark class on <html>
   useEffect(() => {
@@ -409,6 +424,39 @@ export function App() {
           />
         )}
 
+        {activeTab === 'living-soul' && (
+          <LivingSoulView
+            config={livingSoulConfig}
+            settings={appState.settings}
+            onChangeConfig={setLivingSoulConfig}
+            onUpdateSettings={(patch) =>
+              handleUpdateSettings((s) => ({ ...s, ...patch }))
+            }
+            onStartLivingSoul={() => {
+              if ((appState.settings.breathVisual ?? 'off') === 'off') {
+                handleUpdateSettings((s) => ({
+                  ...s,
+                  breathVisual: 'living-soul',
+                }))
+              }
+              const lsPreset = createLivingSoulPreset(livingSoulConfig)
+              session.startSession(lsPreset, null)
+            }}
+            onSaveToRoutines={() => {
+              const saved = {
+                ...createLivingSoulPreset(livingSoulConfig),
+                id: `preset-ls-${Date.now()}`,
+              }
+              setAppState((prev) => ({
+                ...prev,
+                activePresetId: saved.id,
+                presets: [saved, ...prev.presets],
+              }))
+              setActiveTab('presets')
+            }}
+          />
+        )}
+
         {activeTab === 'sigil' && (
           <DailySigilView
             sigils={allSigils}
@@ -435,13 +483,28 @@ export function App() {
             presets={appState.presets}
             activePresetId={activePreset.id}
             onSelectPreset={(id) => {
+              const target = appState.presets.find((p) => p.id === id)
               setAppState((p) => ({ ...p, activePresetId: id }))
-              setActiveTab('timer')
+              if (target?.livingSoul) {
+                setLivingSoulConfig(target.livingSoul)
+                setActiveTab('living-soul')
+              } else {
+                setActiveTab('timer')
+              }
             }}
             onStartPreset={(id) => {
               const target = appState.presets.find((p) => p.id === id)
               setAppState((p) => ({ ...p, activePresetId: id }))
               if (target) {
+                if (
+                  target.livingSoul &&
+                  (appState.settings.breathVisual ?? 'off') === 'off'
+                ) {
+                  handleUpdateSettings((s) => ({
+                    ...s,
+                    breathVisual: 'living-soul',
+                  }))
+                }
                 session.startSession(target, null)
               }
             }}
@@ -468,12 +531,12 @@ export function App() {
         className="ios-glass fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)]"
         style={{ borderColor: 'var(--ios-separator)' }}
       >
-        <div className="mx-auto grid max-w-lg grid-cols-4 px-2 py-2">
+        <div className="mx-auto grid max-w-lg grid-cols-5 px-1.5 py-2">
           <button
             id="tab-timer"
             type="button"
             onClick={() => setActiveTab('timer')}
-            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold"
+            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[10.5px] font-semibold"
             style={{
               color:
                 activeTab === 'timer'
@@ -486,10 +549,34 @@ export function App() {
           </button>
 
           <button
+            id="tab-living-soul"
+            type="button"
+            onClick={() => {
+              if ((appState.settings.breathVisual ?? 'off') === 'off') {
+                handleUpdateSettings((s) => ({
+                  ...s,
+                  breathVisual: 'living-soul',
+                }))
+              }
+              setActiveTab('living-soul')
+            }}
+            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[10.5px] font-semibold"
+            style={{
+              color:
+                activeTab === 'living-soul'
+                  ? 'var(--ios-amber)'
+                  : 'var(--ios-label-secondary)',
+            }}
+          >
+            <Wind className="h-5 w-5" />
+            Living Soul
+          </button>
+
+          <button
             id="tab-sigil"
             type="button"
             onClick={() => setActiveTab('sigil')}
-            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold"
+            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[10.5px] font-semibold"
             style={{
               color:
                 activeTab === 'sigil'
@@ -505,7 +592,7 @@ export function App() {
             id="tab-presets"
             type="button"
             onClick={() => setActiveTab('presets')}
-            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold"
+            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[10.5px] font-semibold"
             style={{
               color:
                 activeTab === 'presets'
@@ -521,7 +608,7 @@ export function App() {
             id="tab-journal"
             type="button"
             onClick={() => setActiveTab('journal')}
-            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold"
+            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[10.5px] font-semibold"
             style={{
               color:
                 activeTab === 'journal'
