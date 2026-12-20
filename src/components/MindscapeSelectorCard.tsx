@@ -85,9 +85,13 @@ export function MindscapeSelectorCard({
                 id={`select-visual-${opt.id}`}
                 type="button"
                 onClick={() => handleSelectVisual(opt.id)}
-                className="ios-press rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
+                className="ios-press inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors"
                 style={{
-                  backgroundColor: active ? 'var(--ios-amber)' : pillBgInactive,
+                  backgroundColor: active
+                    ? opt.id === 'off'
+                      ? 'var(--ios-amber)'
+                      : opt.swatchHex
+                    : pillBgInactive,
                   color: active
                     ? '#ffffff'
                     : darkGlass
@@ -95,6 +99,15 @@ export function MindscapeSelectorCard({
                       : 'var(--ios-label)',
                 }}
               >
+                {opt.id !== 'off' && (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full"
+                    style={{
+                      backgroundColor: active ? '#ffffff' : opt.swatchHex,
+                    }}
+                  />
+                )}
                 {opt.shortLabel}
               </button>
             )

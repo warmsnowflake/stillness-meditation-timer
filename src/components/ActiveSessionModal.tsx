@@ -25,7 +25,10 @@ import type {
   MeditationPreset,
   SessionPhaseKind,
 } from '../types/timer'
-import { computeBreathKinematics } from '../engine/breathVisuals'
+import {
+  computeBreathKinematics,
+  getVisualizerPalette,
+} from '../engine/breathVisuals'
 import { computeLiveBreathCount } from '../engine/livingSoul'
 import { BreathworkVisualizerCanvas } from './BreathworkVisualizerCanvas'
 import { MindscapeSelectorCard } from './MindscapeSelectorCard'
@@ -234,6 +237,10 @@ export function ActiveSessionModal({
   const [reflectionNote, setReflectionNote] = useState('')
   const [showLiveMindscape, setShowLiveMindscape] = useState(false)
   const cyclePhases = useMemo(() => resolveActiveCyclePhases(preset), [preset])
+  const cycleDurationsSec = useMemo(
+    () => cyclePhases.map((c) => c.durationSeconds),
+    [cyclePhases],
+  )
   const phaseCount = useMemo(() => inferPhaseCount(preset), [preset])
 
   if (status === 'idle') return null
@@ -246,12 +253,16 @@ export function ActiveSessionModal({
     ? computeLiveBreathCount(snapshot.segmentProgress, lsMeta.targetCounts)
     : null
   const visualMode = settings.breathVisual ?? 'off'
+  const visualPalette =
+    visualMode !== 'off' ? getVisualizerPalette(visualMode) : null
   const musicActive = (settings.ambientMusic ?? 'off') !== 'off'
   const breathKin = computeBreathKinematics(
     seg.phase,
     phaseCount,
     snapshot.segmentProgress,
     snapshot.totalElapsedMs,
+    lsMeta,
+    cycleDurationsSec,
   )
   const activeCueLabel =
     lsMeta && lsLiveBeat
@@ -261,8 +272,16 @@ export function ActiveSessionModal({
     typeof document !== 'undefined' &&
     document.documentElement.classList.contains('dark')
   const phasePalette = getPhasePalette(seg.phase)
-  const badgeColor = isDark ? phasePalette.strokeDark : phasePalette.strokeLight
-  const badgeBg = isDark ? phasePalette.softBgDark : phasePalette.softBgLight
+  const badgeColor = visualPalette
+    ? visualPalette.orbHex
+    : isDark
+      ? phasePalette.strokeDark
+      : phasePalette.strokeLight
+  const badgeBg = visualPalette
+    ? `rgba(${visualPalette.rgb[0]}, ${visualPalette.rgb[1]}, ${visualPalette.rgb[2]}, ${isDark ? 0.2 : 0.13})`
+    : isDark
+      ? phasePalette.softBgDark
+      : phasePalette.softBgLight
 
   if (dimmed && status === 'running') {
     return (
@@ -497,10 +516,15 @@ export function ActiveSessionModal({
     <>
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-[35]"
+        className="fixed inset-0 z-[35] transition-colors duration-500"
         style={{
-          backgroundColor: 'var(--ios-bg)',
-          opacity: hasSeasonalBackdrop ? 0.98 : 1,
+          backgroundColor:
+            visualPalette && status !== 'completed'
+              ? isDark
+                ? visualPalette.darkBgHex
+                : visualPalette.lightBgHex
+              : 'var(--ios-bg)',
+          opacity: hasSeasonalBackdrop ? 0.96 : 1,
         }}
       />
       <div className="fixed inset-0 z-[45] flex flex-col justify-between px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
@@ -686,8 +710,8 @@ export function ActiveSessionModal({
             </div>
 
             {visualMode !== 'off' ? (
-              /* Phase-Aware Breathwork Visualization (Living Soul / Heart Coherence / Fibonacci / Phase Orbit) */
-              <div className="flex flex-col items-center">
+              /* Zen Organic Morphing Breathing Orb Stage (deepbreathingexercises.com aesthetic) */
+              <div className="my-2 flex flex-col items-center">
                 <BreathworkVisualizerCanvas
                   mode={visualMode}
                   phase={seg.phase}
@@ -695,116 +719,87 @@ export function ActiveSessionModal({
                   segmentProgress={snapshot.segmentProgress}
                   totalElapsedMs={snapshot.totalElapsedMs}
                   livingSoulMeta={lsMeta}
-                  size={272}
+                  phaseDurationsSec={cycleDurationsSec}
+                  isPaused={status === 'paused'}
+                  onTogglePlayPause={status === 'running' ? onPause : onResume}
+                  size={312}
                 />
 
-                <div className="mt-2 flex flex-col items-center text-center">
-                  <div
-                    className="text-sm font-semibold"
-                    style={{ color: badgeColor }}
-                  >
-                    {status === 'paused' ? 'Paused' : activeCueLabel}
-                  </div>
-                  <div
-                    id="active-countdown-clock"
-                    className="tabular-clock mt-0.5 text-3xl font-bold tracking-tight"
-                  >
-                    {formatClock(remainingSeconds)}
-                  </div>
-
-                  {cyclePhases.length >= 2 && seg.cycle !== null && (
-                    <div
-                      aria-label="Current phase in cycle"
-                      className="mt-2 flex items-center gap-1.5"
-                    >
-                      {cyclePhases.map((cp) => {
-                        const isCurrent = cp.kind === seg.phase
-                        const cpPal = getPhasePalette(cp.kind)
-                        const dotColor = isDark
-                          ? cpPal.strokeDark
-                          : cpPal.strokeLight
-                        return (
-                          <span
-                            key={cp.kind}
-                            className="h-1.5 rounded-full transition-all"
-                            style={{
-                              width: isCurrent ? '16px' : '6px',
-                              backgroundColor: isCurrent
-                                ? dotColor
-                                : 'var(--ios-fill)',
-                            }}
-                          />
-                        )
-                      })}
-                    </div>
-                  )}
+                <div
+                  id="active-countdown-clock"
+                  className="tabular-clock mt-2 text-xs font-medium tracking-wide"
+                  style={{ color: 'var(--ios-label-tertiary)' }}
+                >
+                  {formatClock(remainingSeconds)}
                 </div>
               </div>
             ) : (
               /* Standard Hardware-Accelerated Analog Countdown Dial */
-              <div className="relative mt-2 flex h-72 w-72 items-center justify-center">
-                <CountdownRingCanvas
-                  progress={snapshot.segmentProgress}
-                  phase={seg.phase}
-                />
+              <>
+                <div className="relative mt-2 flex h-72 w-72 items-center justify-center">
+                  <CountdownRingCanvas
+                    progress={snapshot.segmentProgress}
+                    phase={seg.phase}
+                  />
 
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <div
-                    id="active-countdown-clock"
-                    className="tabular-clock text-5xl font-semibold tracking-tight"
-                  >
-                    {formatClock(remainingSeconds)}
-                  </div>
-                  <div
-                    className="mt-1.5 text-xs font-medium"
-                    style={{ color: 'var(--ios-label-secondary)' }}
-                  >
-                    {status === 'paused' ? 'Paused' : 'In Stillness'}
-                  </div>
-
-                  {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
-                  {cyclePhases.length >= 2 && seg.cycle !== null && (
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                     <div
-                      aria-label="Current phase in cycle"
-                      className="mt-2.5 flex items-center gap-1.5"
+                      id="active-countdown-clock"
+                      className="tabular-clock text-5xl font-semibold tracking-tight"
                     >
-                      {cyclePhases.map((cp) => {
-                        const isCurrent = cp.kind === seg.phase
-                        const cpPal = getPhasePalette(cp.kind)
-                        const dotColor = isDark
-                          ? cpPal.strokeDark
-                          : cpPal.strokeLight
-                        return (
-                          <span
-                            key={cp.kind}
-                            className="h-1.5 rounded-full transition-all"
-                            style={{
-                              width: isCurrent ? '16px' : '6px',
-                              backgroundColor: isCurrent
-                                ? dotColor
-                                : 'var(--ios-fill)',
-                            }}
-                          />
-                        )
-                      })}
+                      {formatClock(remainingSeconds)}
                     </div>
-                  )}
-                </div>
-              </div>
-            )}
+                    <div
+                      className="mt-1.5 text-xs font-medium"
+                      style={{ color: 'var(--ios-label-secondary)' }}
+                    >
+                      {status === 'paused' ? 'Paused' : 'In Stillness'}
+                    </div>
 
-            {/* Up Next Pill */}
-            <div
-              className="mt-2.5 rounded-2xl px-4 py-1.5 text-xs font-medium"
-              style={{
-                backgroundColor: 'var(--ios-fill-secondary)',
-                color: 'var(--ios-label-secondary)',
-              }}
-            >
-              {snapshot.nextSegment
-                ? `Up Next: ${snapshot.nextSegment.label} (${formatClock(snapshot.nextSegment.durationSeconds)})`
-                : 'Final stage — Ending Bell at 00:00'}
-            </div>
+                    {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
+                    {cyclePhases.length >= 2 && seg.cycle !== null && (
+                      <div
+                        aria-label="Current phase in cycle"
+                        className="mt-2.5 flex items-center gap-1.5"
+                      >
+                        {cyclePhases.map((cp) => {
+                          const isCurrent = cp.kind === seg.phase
+                          const cpPal = getPhasePalette(cp.kind)
+                          const dotColor = isDark
+                            ? cpPal.strokeDark
+                            : cpPal.strokeLight
+                          return (
+                            <span
+                              key={cp.kind}
+                              className="h-1.5 rounded-full transition-all"
+                              style={{
+                                width: isCurrent ? '16px' : '6px',
+                                backgroundColor: isCurrent
+                                  ? dotColor
+                                  : 'var(--ios-fill)',
+                              }}
+                            />
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Up Next Pill (Dial mode only) */}
+                <div
+                  className="mt-2.5 rounded-2xl px-4 py-1.5 text-xs font-medium"
+                  style={{
+                    backgroundColor: 'var(--ios-fill-secondary)',
+                    color: 'var(--ios-label-secondary)',
+                  }}
+                >
+                  {snapshot.nextSegment
+                    ? `Up Next: ${snapshot.nextSegment.label} (${formatClock(snapshot.nextSegment.durationSeconds)})`
+                    : 'Final stage — Ending Bell at 00:00'}
+                </div>
+              </>
+            )}
           </div>
         )}
 
