@@ -110,12 +110,28 @@ export type SeasonMode =
   | 'autumn'
   | 'off'
 
+export type BreathVisualMode =
+  | 'off'
+  | 'heart-coherence'
+  | 'fibonacci'
+  | 'phase-orbit'
+
+export type AmbientMusicId =
+  | 'off'
+  | 'heart-opening'
+  | 'vagal-calm'
+  | 'earth-drone'
+  | 'singing-bowls'
+
 export interface AppSettings {
   volume: number
   theme: ThemePreference
   season: SeasonMode
   hapticsEnabled: boolean
   keepAwake: boolean
+  breathVisual: BreathVisualMode
+  ambientMusic: AmbientMusicId
+  musicVolume: number
 }
 
 export interface PersistedAppState {

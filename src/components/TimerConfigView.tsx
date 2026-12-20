@@ -28,10 +28,12 @@ import type {
 import { BellPickerSheet } from './BellPickerSheet'
 import { CalculatorEntryView } from './CalculatorEntryView'
 import { DurationPickerSheet } from './DurationPickerSheet'
+import { MindscapeSelectorCard } from './MindscapeSelectorCard'
 
 interface TimerConfigViewProps {
   preset: MeditationPreset
   settings: AppSettings
+  onUpdateSettings: (patch: Partial<AppSettings>) => void
   onUpdatePreset: (updater: (prev: MeditationPreset) => MeditationPreset) => void
   onDuplicateAsNew: () => void
   onStartSession: () => void
@@ -63,6 +65,7 @@ function formatBellSummary(cue: BellCue): string {
 export function TimerConfigView({
   preset,
   settings,
+  onUpdateSettings,
   onUpdatePreset,
   onDuplicateAsNew,
   onStartSession,
@@ -794,6 +797,12 @@ export function TimerConfigView({
           </section>
         </div>
       )}
+
+      {/* Pre-Session Breathwork Visualization & Soft Meditative Music */}
+      <MindscapeSelectorCard
+        settings={settings}
+        onUpdateSettings={onUpdateSettings}
+      />
 
       {/* Modals / Bottom Sheets for Custom Mode */}
       {bellSlot && (

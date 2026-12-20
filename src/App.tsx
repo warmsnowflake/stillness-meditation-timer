@@ -400,6 +400,9 @@ export function App() {
           <TimerConfigView
             preset={activePreset}
             settings={appState.settings}
+            onUpdateSettings={(patch) =>
+              handleUpdateSettings((s) => ({ ...s, ...patch }))
+            }
             onUpdatePreset={handleUpdateActivePreset}
             onDuplicateAsNew={handleDuplicatePreset}
             onStartSession={() => session.startSession(activePreset, null)}
@@ -411,6 +414,10 @@ export function App() {
             sigils={allSigils}
             selectedSigil={selectedSigil}
             timerPreset={sigilTimerPreset}
+            settings={appState.settings}
+            onUpdateSettings={(patch) =>
+              handleUpdateSettings((s) => ({ ...s, ...patch }))
+            }
             onSelectSigil={handleSelectSigil}
             onAddCustomSigil={handleAddCustomSigil}
             onDeleteCustomSigil={handleDeleteCustomSigil}
@@ -532,6 +539,10 @@ export function App() {
       <ActiveSessionModal
         preset={session.activeSessionPreset}
         activeSigil={session.activeSessionSigil}
+        settings={appState.settings}
+        onUpdateSettings={(patch) =>
+          handleUpdateSettings((s) => ({ ...s, ...patch }))
+        }
         status={session.status}
         snapshot={session.snapshot}
         dimmed={session.dimmed}

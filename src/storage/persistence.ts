@@ -146,6 +146,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   season: 'autumn',
   hapticsEnabled: true,
   keepAwake: true,
+  breathVisual: 'off',
+  ambientMusic: 'off',
+  musicVolume: 0.45,
 }
 
 export function normalizePreset(raw: MeditationPreset): MeditationPreset {

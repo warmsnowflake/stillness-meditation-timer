@@ -18,15 +18,19 @@ import {
   formatHumanDuration,
 } from '../engine/timeline'
 import type {
+  AppSettings,
   DailySigilItem,
   MeditationPreset,
   PhaseCount,
 } from '../types/timer'
+import { MindscapeSelectorCard } from './MindscapeSelectorCard'
 
 interface DailySigilViewProps {
   sigils: DailySigilItem[]
   selectedSigil: DailySigilItem
   timerPreset: MeditationPreset
+  settings: AppSettings
+  onUpdateSettings: (patch: Partial<AppSettings>) => void
   onSelectSigil: (sigilId: string) => void
   onAddCustomSigil: (sigil: DailySigilItem) => void
   onDeleteCustomSigil: (sigilId: string) => void
@@ -171,6 +175,8 @@ export function DailySigilView({
   sigils,
   selectedSigil,
   timerPreset,
+  settings,
+  onUpdateSettings,
   onSelectSigil,
   onAddCustomSigil,
   onDeleteCustomSigil,
@@ -748,6 +754,12 @@ export function DailySigilView({
           Begin Sigil Meditation
         </button>
       </section>
+
+      {/* Pre-Session Breathwork Visualization & Soft Meditative Music */}
+      <MindscapeSelectorCard
+        settings={settings}
+        onUpdateSettings={onUpdateSettings}
+      />
 
       {/* Full-Screen Sigil Preview Lightbox */}
       {showFullPreview && (

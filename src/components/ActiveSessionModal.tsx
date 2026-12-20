@@ -1,13 +1,17 @@
 import {
+  Activity,
   Bell,
   CheckCircle2,
   Moon,
+  Music,
   Pause,
   Play,
   SkipForward,
   Square,
+  X,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { inferPhaseCount } from '../engine/formulaParser'
 import {
   formatClock,
   formatHumanDuration,
@@ -16,14 +20,20 @@ import {
 } from '../engine/timeline'
 import type { SessionStatus } from '../hooks/useMeditationSession'
 import type {
+  AppSettings,
   DailySigilItem,
   MeditationPreset,
   SessionPhaseKind,
 } from '../types/timer'
+import { computeBreathKinematics } from '../engine/breathVisuals'
+import { BreathworkVisualizerCanvas } from './BreathworkVisualizerCanvas'
+import { MindscapeSelectorCard } from './MindscapeSelectorCard'
 
 interface ActiveSessionModalProps {
   preset: MeditationPreset
   activeSigil?: DailySigilItem | null
+  settings: AppSettings
+  onUpdateSettings: (patch: Partial<AppSettings>) => void
   status: SessionStatus
   snapshot: TimelineSnapshot
   dimmed: boolean
@@ -207,6 +217,8 @@ function CountdownRingCanvas({
 export function ActiveSessionModal({
   preset,
   activeSigil = null,
+  settings,
+  onUpdateSettings,
   status,
   snapshot,
   dimmed,
@@ -219,13 +231,23 @@ export function ActiveSessionModal({
   onFinish,
 }: ActiveSessionModalProps) {
   const [reflectionNote, setReflectionNote] = useState('')
+  const [showLiveMindscape, setShowLiveMindscape] = useState(false)
   const cyclePhases = useMemo(() => resolveActiveCyclePhases(preset), [preset])
+  const phaseCount = useMemo(() => inferPhaseCount(preset), [preset])
 
   if (status === 'idle') return null
 
   const remainingSeconds = snapshot.segmentRemainingMs / 1000
   const totalRemainingSeconds = snapshot.totalRemainingMs / 1000
   const seg = snapshot.activeSegment
+  const visualMode = settings.breathVisual ?? 'off'
+  const musicActive = (settings.ambientMusic ?? 'off') !== 'off'
+  const breathKin = computeBreathKinematics(
+    seg.phase,
+    phaseCount,
+    snapshot.segmentProgress,
+    snapshot.totalElapsedMs,
+  )
   const isDark =
     typeof document !== 'undefined' &&
     document.documentElement.classList.contains('dark')
@@ -273,18 +295,66 @@ export function ActiveSessionModal({
     return (
       <div className="fixed inset-0 z-[45] flex flex-col bg-black text-white">
         {/* Full-Bleed Sigil Viewing Area */}
-        <div className="flex min-h-0 w-full flex-1 items-center justify-center px-1 pt-[max(0.35rem,env(safe-area-inset-top))] pb-1">
+        <div className="relative flex min-h-0 w-full flex-1 items-center justify-center px-1 pt-[max(0.35rem,env(safe-area-inset-top))] pb-1">
           <img
             id="active-session-sigil-img"
             src={activeSigil.imageUrl}
             alt={activeSigil.title}
             className="h-full max-h-full w-full max-w-full object-contain select-none"
           />
+
+          {/* Peripheral Breathwork Visualizer Badge when enabled during Sigil Gazing */}
+          {visualMode !== 'off' && (
+            <div className="pointer-events-none absolute bottom-2 left-2.5 flex items-center gap-2 rounded-2xl border border-white/12 bg-black/70 px-2.5 py-1.5 backdrop-blur-md">
+              <BreathworkVisualizerCanvas
+                mode={visualMode}
+                phase={seg.phase}
+                phaseCount={phaseCount}
+                segmentProgress={snapshot.segmentProgress}
+                totalElapsedMs={snapshot.totalElapsedMs}
+                size={68}
+                forceDark
+              />
+              <div className="pr-1">
+                <div
+                  className="text-[11px] font-bold"
+                  style={{ color: phasePalette.strokeDark }}
+                >
+                  {breathKin.cueLabel}
+                </div>
+                <div className="text-[10px] text-white/60">
+                  {phaseCount === 1 ? 'Coherence Pacer' : `${phaseCount}-Phase Breath`}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Floating Mid-Session Visual & Music Picker Popover */}
+          {showLiveMindscape && (
+            <div className="absolute inset-x-3 bottom-2 z-20 mx-auto max-w-md">
+              <div className="mb-1.5 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowLiveMindscape(false)}
+                  className="ios-press inline-flex items-center gap-1 rounded-full bg-zinc-800/95 px-3 py-1 text-xs font-semibold text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Done
+                </button>
+              </div>
+              <MindscapeSelectorCard
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+                isLiveSession
+                darkGlass
+              />
+            </div>
+          )}
         </div>
 
         {/* Minimal Single-Row Bottom Timer & Transport Strip */}
         <div className="shrink-0 px-2.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]">
-          <div className="mx-auto flex h-11 max-w-lg items-center justify-between gap-2 rounded-full bg-white/12 px-2.5 backdrop-blur-md">
+          <div className="mx-auto flex h-11 max-w-lg items-center justify-between gap-1.5 rounded-full bg-white/12 px-2.5 backdrop-blur-md">
             {/* Compact Ring + Countdown + Phase */}
             <div className="flex min-w-0 items-center gap-2">
               <CountdownRingCanvas
@@ -313,7 +383,28 @@ export function ActiveSessionModal({
             </div>
 
             {/* Minimal Icon Controls */}
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                id="live-sigil-mindscape-btn"
+                type="button"
+                onClick={() => setShowLiveMindscape((v) => !v)}
+                className="ios-press flex h-8 w-8 items-center justify-center rounded-full"
+                style={{
+                  backgroundColor:
+                    showLiveMindscape || visualMode !== 'off' || musicActive
+                      ? 'rgba(10, 132, 255, 0.32)'
+                      : 'rgba(255, 255, 255, 0.12)',
+                  color:
+                    showLiveMindscape || visualMode !== 'off' || musicActive
+                      ? '#60a5fa'
+                      : 'rgba(255, 255, 255, 0.85)',
+                }}
+                aria-label="Breath visual and soft music options"
+                title="Breath visual & music"
+              >
+                <Music className="h-3.5 w-3.5" />
+              </button>
+
               <button
                 id="manual-strike-bell-btn"
                 type="button"
@@ -354,7 +445,7 @@ export function ActiveSessionModal({
                   id="pause-session-btn"
                   type="button"
                   onClick={onPause}
-                  className="ios-press flex h-8 w-10 items-center justify-center rounded-full text-white"
+                  className="ios-press flex h-8 w-9 items-center justify-center rounded-full text-white"
                   style={{ backgroundColor: 'var(--ios-amber)' }}
                   aria-label="Pause session"
                 >
@@ -365,7 +456,7 @@ export function ActiveSessionModal({
                   id="resume-session-btn"
                   type="button"
                   onClick={onResume}
-                  className="ios-press flex h-8 w-10 items-center justify-center rounded-full text-white"
+                  className="ios-press flex h-8 w-9 items-center justify-center rounded-full text-white"
                   style={{ backgroundColor: 'var(--ios-green)' }}
                   aria-label="Resume session"
                 >
@@ -400,12 +491,12 @@ export function ActiveSessionModal({
           opacity: hasSeasonalBackdrop ? 0.98 : 1,
         }}
       />
-      <div className="fixed inset-0 z-[45] flex flex-col justify-between px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))]">
+      <div className="fixed inset-0 z-[45] flex flex-col justify-between px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         {/* Top Bar */}
-        <div className="mx-auto flex w-full max-w-md items-center justify-between">
-          <div>
+        <div className="relative mx-auto flex w-full max-w-md items-center justify-between gap-2">
+          <div className="min-w-0">
             <div
-              className="text-xs font-semibold uppercase tracking-wider"
+              className="truncate text-xs font-semibold uppercase tracking-wider"
               style={{ color: 'var(--ios-label-secondary)' }}
             >
               {preset.name}
@@ -421,7 +512,28 @@ export function ActiveSessionModal({
           </div>
 
           {status !== 'completed' && (
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                id="live-mindscape-btn"
+                type="button"
+                onClick={() => setShowLiveMindscape((v) => !v)}
+                className="ios-press flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-semibold"
+                style={{
+                  backgroundColor:
+                    showLiveMindscape || visualMode !== 'off' || musicActive
+                      ? 'var(--ios-amber-soft)'
+                      : 'var(--ios-fill)',
+                  color:
+                    showLiveMindscape || visualMode !== 'off' || musicActive
+                      ? 'var(--ios-amber)'
+                      : 'var(--ios-label)',
+                }}
+                aria-label="Choose breathwork visual or meditative music"
+              >
+                <Activity className="h-3.5 w-3.5" />
+                <Music className="h-3.5 w-3.5" />
+              </button>
+
               <button
                 id="manual-strike-bell-btn"
                 type="button"
@@ -445,9 +557,31 @@ export function ActiveSessionModal({
               </button>
             </div>
           )}
+
+          {/* Floating Mid-Session Breath Visual & Soft Music Popover */}
+          {showLiveMindscape && status !== 'completed' && (
+            <div className="absolute inset-x-0 top-11 z-30">
+              <div className="mb-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowLiveMindscape(false)}
+                  className="ios-press inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold"
+                  style={{ backgroundColor: 'var(--ios-fill)' }}
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Close
+                </button>
+              </div>
+              <MindscapeSelectorCard
+                settings={settings}
+                onUpdateSettings={onUpdateSettings}
+                isLiveSession
+              />
+            </div>
+          )}
         </div>
 
-        {/* Center Ring or Completion Reflection */}
+        {/* Center Ring, Breathwork Visualization, or Completion Reflection */}
         {status === 'completed' ? (
           <div className="mx-auto my-auto w-full max-w-sm text-center">
             <div
@@ -504,7 +638,7 @@ export function ActiveSessionModal({
         ) : (
           <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center">
             {/* Cycle & Phase Badge */}
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-2.5 flex items-center gap-2">
               <span
                 className="rounded-full px-3 py-1 text-xs font-semibold"
                 style={{
@@ -524,60 +658,116 @@ export function ActiveSessionModal({
               )}
             </div>
 
-            {/* Standard Hardware-Accelerated Analog Countdown Dial */}
-            <div className="relative mt-2 flex h-72 w-72 items-center justify-center">
-              <CountdownRingCanvas
-                progress={snapshot.segmentProgress}
-                phase={seg.phase}
-              />
+            {visualMode !== 'off' ? (
+              /* Phase-Aware Breathwork Visualization (Heart Coherence / Fibonacci / Phase Orbit) */
+              <div className="flex flex-col items-center">
+                <BreathworkVisualizerCanvas
+                  mode={visualMode}
+                  phase={seg.phase}
+                  phaseCount={phaseCount}
+                  segmentProgress={snapshot.segmentProgress}
+                  totalElapsedMs={snapshot.totalElapsedMs}
+                  size={272}
+                />
 
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <div
-                  id="active-countdown-clock"
-                  className="tabular-clock text-5xl font-semibold tracking-tight"
-                >
-                  {formatClock(remainingSeconds)}
-                </div>
-                <div
-                  className="mt-1.5 text-xs font-medium"
-                  style={{ color: 'var(--ios-label-secondary)' }}
-                >
-                  {status === 'paused' ? 'Paused' : 'In Stillness'}
-                </div>
-
-                {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
-                {cyclePhases.length >= 2 && seg.cycle !== null && (
+                <div className="mt-2 flex flex-col items-center text-center">
                   <div
-                    aria-label="Current phase in cycle"
-                    className="mt-2.5 flex items-center gap-1.5"
+                    className="text-sm font-semibold"
+                    style={{ color: badgeColor }}
                   >
-                    {cyclePhases.map((cp) => {
-                      const isCurrent = cp.kind === seg.phase
-                      const cpPal = getPhasePalette(cp.kind)
-                      const dotColor = isDark
-                        ? cpPal.strokeDark
-                        : cpPal.strokeLight
-                      return (
-                        <span
-                          key={cp.kind}
-                          className="h-1.5 rounded-full transition-all"
-                          style={{
-                            width: isCurrent ? '16px' : '6px',
-                            backgroundColor: isCurrent
-                              ? dotColor
-                              : 'var(--ios-fill)',
-                          }}
-                        />
-                      )
-                    })}
+                    {status === 'paused' ? 'Paused' : breathKin.cueLabel}
                   </div>
-                )}
+                  <div
+                    id="active-countdown-clock"
+                    className="tabular-clock mt-0.5 text-3xl font-bold tracking-tight"
+                  >
+                    {formatClock(remainingSeconds)}
+                  </div>
+
+                  {cyclePhases.length >= 2 && seg.cycle !== null && (
+                    <div
+                      aria-label="Current phase in cycle"
+                      className="mt-2 flex items-center gap-1.5"
+                    >
+                      {cyclePhases.map((cp) => {
+                        const isCurrent = cp.kind === seg.phase
+                        const cpPal = getPhasePalette(cp.kind)
+                        const dotColor = isDark
+                          ? cpPal.strokeDark
+                          : cpPal.strokeLight
+                        return (
+                          <span
+                            key={cp.kind}
+                            className="h-1.5 rounded-full transition-all"
+                            style={{
+                              width: isCurrent ? '16px' : '6px',
+                              backgroundColor: isCurrent
+                                ? dotColor
+                                : 'var(--ios-fill)',
+                            }}
+                          />
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            ) : (
+              /* Standard Hardware-Accelerated Analog Countdown Dial */
+              <div className="relative mt-2 flex h-72 w-72 items-center justify-center">
+                <CountdownRingCanvas
+                  progress={snapshot.segmentProgress}
+                  phase={seg.phase}
+                />
+
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <div
+                    id="active-countdown-clock"
+                    className="tabular-clock text-5xl font-semibold tracking-tight"
+                  >
+                    {formatClock(remainingSeconds)}
+                  </div>
+                  <div
+                    className="mt-1.5 text-xs font-medium"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    {status === 'paused' ? 'Paused' : 'In Stillness'}
+                  </div>
+
+                  {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
+                  {cyclePhases.length >= 2 && seg.cycle !== null && (
+                    <div
+                      aria-label="Current phase in cycle"
+                      className="mt-2.5 flex items-center gap-1.5"
+                    >
+                      {cyclePhases.map((cp) => {
+                        const isCurrent = cp.kind === seg.phase
+                        const cpPal = getPhasePalette(cp.kind)
+                        const dotColor = isDark
+                          ? cpPal.strokeDark
+                          : cpPal.strokeLight
+                        return (
+                          <span
+                            key={cp.kind}
+                            className="h-1.5 rounded-full transition-all"
+                            style={{
+                              width: isCurrent ? '16px' : '6px',
+                              backgroundColor: isCurrent
+                                ? dotColor
+                                : 'var(--ios-fill)',
+                            }}
+                          />
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Up Next Pill */}
             <div
-              className="mt-3 rounded-2xl px-4 py-1.5 text-xs font-medium"
+              className="mt-2.5 rounded-2xl px-4 py-1.5 text-xs font-medium"
               style={{
                 backgroundColor: 'var(--ios-fill-secondary)',
                 color: 'var(--ios-label-secondary)',
