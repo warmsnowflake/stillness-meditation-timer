@@ -23,6 +23,7 @@ import type {
   LivingSoulConfig,
 } from '../types/timer'
 import { MindscapeSelectorCard } from './MindscapeSelectorCard'
+import { PhaseBellTuneSelector } from './PhaseBellTuneSelector'
 
 interface LivingSoulViewProps {
   config: LivingSoulConfig
@@ -49,12 +50,12 @@ const CHIME_OPTIONS: Array<{
   {
     id: 'stage-chimes',
     label: 'Stage Chimes',
-    hint: 'Gentle bowl/tingsha at Cleansing, Ascending, Descending & Rest',
+    hint: 'Rings your selected bell tune at Cleansing, Ascending, Descending & Rest',
   },
   {
     id: 'breath-turns',
     label: 'Every Breath Turn',
-    hint: 'Adds soft woodblock pulse at every Inhale/Exhale turn (eyes-closed)',
+    hint: 'Rings your selected bell tune at every Inhale/Exhale turn (eyes-closed)',
   },
   {
     id: 'silent',
@@ -531,43 +532,65 @@ export function LivingSoulView({
           </div>
         </div>
 
-        {/* Audio Bell Guidance Mode */}
+        {/* Audio Bell Tune & Guidance Mode */}
         <div
-          className="border-t pt-3"
+          className="space-y-3 border-t pt-3"
           style={{ borderColor: 'var(--ios-separator)' }}
         >
-          <div className="inline-flex items-center gap-1.5 text-xs font-semibold">
-            <Bell className="h-3.5 w-3.5" style={{ color: 'var(--ios-amber)' }} />
-            Bell & Turn Cues
+          <PhaseBellTuneSelector
+            label="Phase Bell Tune (All Phases)"
+            selectedSound={cfg.chimeMode === 'silent' ? 'silent' : cfg.bellSound}
+            volume={settings.volume}
+            onSelectSound={(sound) => {
+              if (sound === 'silent') {
+                patchConfig({ chimeMode: 'silent' })
+              } else {
+                patchConfig({
+                  bellSound: sound,
+                  chimeMode:
+                    cfg.chimeMode === 'silent' ? 'stage-chimes' : cfg.chimeMode,
+                })
+              }
+            }}
+          />
+
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold">
+              <Bell
+                className="h-3.5 w-3.5"
+                style={{ color: 'var(--ios-amber)' }}
+              />
+              Chime Frequency
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {CHIME_OPTIONS.map((opt) => {
+                const active = cfg.chimeMode === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    id={`ls-chime-${opt.id}`}
+                    type="button"
+                    onClick={() => patchConfig({ chimeMode: opt.id })}
+                    className="ios-press rounded-full px-3 py-1.5 text-xs font-semibold"
+                    style={{
+                      backgroundColor: active
+                        ? 'var(--ios-amber)'
+                        : 'var(--ios-fill)',
+                      color: active ? '#ffffff' : 'var(--ios-label)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+            <p
+              className="mt-1 text-[11px]"
+              style={{ color: 'var(--ios-label-secondary)' }}
+            >
+              {CHIME_OPTIONS.find((c) => c.id === cfg.chimeMode)?.hint}
+            </p>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {CHIME_OPTIONS.map((opt) => {
-              const active = cfg.chimeMode === opt.id
-              return (
-                <button
-                  key={opt.id}
-                  id={`ls-chime-${opt.id}`}
-                  type="button"
-                  onClick={() => patchConfig({ chimeMode: opt.id })}
-                  className="ios-press rounded-full px-3 py-1.5 text-xs font-semibold"
-                  style={{
-                    backgroundColor: active
-                      ? 'var(--ios-amber)'
-                      : 'var(--ios-fill)',
-                    color: active ? '#ffffff' : 'var(--ios-label)',
-                  }}
-                >
-                  {opt.label}
-                </button>
-              )
-            })}
-          </div>
-          <p
-            className="mt-1 text-[11px]"
-            style={{ color: 'var(--ios-label-secondary)' }}
-          >
-            {CHIME_OPTIONS.find((c) => c.id === cfg.chimeMode)?.hint}
-          </p>
         </div>
       </section>
 

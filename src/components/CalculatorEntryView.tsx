@@ -1,7 +1,8 @@
-import { Bell, CopyPlus, Play, Sliders } from 'lucide-react'
+import { CopyPlus, Play } from 'lucide-react'
 import { useState } from 'react'
 import {
-  DEFAULT_BELL_SETTINGS,
+  buildUniformBellSettings,
+  detectUniformBellSound,
   inferPhaseCount,
   presetToCalculatorFormula,
 } from '../engine/formulaParser'
@@ -10,9 +11,11 @@ import {
   formatHumanDuration,
 } from '../engine/timeline'
 import type { MeditationPreset, PhaseCount } from '../types/timer'
+import { PhaseBellTuneSelector } from './PhaseBellTuneSelector'
 
 interface CalculatorEntryViewProps {
   preset: MeditationPreset
+  volume?: number
   onUpdatePreset: (updater: (prev: MeditationPreset) => MeditationPreset) => void
   onDuplicateAsNew: () => void
   onStartSession: () => void
@@ -215,6 +218,7 @@ function MinuteSecondField({
 
 export function CalculatorEntryView({
   preset,
+  volume = 0.85,
   onUpdatePreset,
   onDuplicateAsNew,
   onStartSession,
@@ -230,16 +234,21 @@ export function CalculatorEntryView({
     if (patch.interval2Seconds && patch.interval2Seconds > 0 && (patch.phaseCount ?? phaseCount) === 2) {
       setSavedPhase2Sec(patch.interval2Seconds)
     }
-    onUpdatePreset((prev) => ({
-      ...prev,
-      interval1Label: prev.interval1Label || 'Phase 1',
-      interval2Label: prev.interval2Label || 'Phase 2',
-      interval3Label: prev.interval3Label || 'Phase 3',
-      interval4Label: prev.interval4Label || 'Phase 4',
-      suppressFinalIntervalBell: true,
-      ...DEFAULT_BELL_SETTINGS,
-      ...patch,
-    }))
+    onUpdatePreset((prev) => {
+      const baseBell = prev.interval1Bell ?? { sound: 'tibetan-bowl', strikes: 1 }
+      return {
+        ...prev,
+        interval1Label: prev.interval1Label || 'Phase 1',
+        interval2Label: prev.interval2Label || 'Phase 2',
+        interval3Label: prev.interval3Label || 'Phase 3',
+        interval4Label: prev.interval4Label || 'Phase 4',
+        interval2Bell: prev.interval2Bell ?? baseBell,
+        interval3Bell: prev.interval3Bell ?? baseBell,
+        interval4Bell: prev.interval4Bell ?? baseBell,
+        suppressFinalIntervalBell: true,
+        ...patch,
+      }
+    })
   }
 
   /**
@@ -542,25 +551,22 @@ export function CalculatorEntryView({
           />
         </div>
 
-        {/* Default Bells Status + Custom Link */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-          <span
-            className="inline-flex items-center gap-1"
-            style={{ color: 'var(--ios-label-secondary)' }}
-          >
-            <Bell className="h-3.5 w-3.5" style={{ color: 'var(--ios-amber)' }} />
-            Default Bells · Singing Bowl & Chimes
-          </span>
-          <button
-            id="calc-customize-bells-link"
-            type="button"
-            onClick={onSwitchToCustom}
-            className="ios-press inline-flex items-center gap-1 font-semibold"
-            style={{ color: 'var(--ios-tint)' }}
-          >
-            <Sliders className="h-3 w-3" />
-            Custom Bells
-          </button>
+        {/* All-Phase Uniform Bell Tune Selector + Per-Phase Custom Link */}
+        <div
+          className="mt-3 border-t pt-3"
+          style={{ borderColor: 'var(--ios-separator)' }}
+        >
+          <PhaseBellTuneSelector
+            selectedSound={detectUniformBellSound(preset)}
+            volume={volume}
+            onSelectSound={(sound) =>
+              onUpdatePreset((prev) => ({
+                ...prev,
+                ...buildUniformBellSettings(sound),
+              }))
+            }
+            onOpenPerPhaseCustom={onSwitchToCustom}
+          />
         </div>
 
         {/* Primary Launch & Save Bar */}

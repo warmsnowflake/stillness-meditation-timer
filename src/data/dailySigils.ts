@@ -99,9 +99,14 @@ export function loadDailySigilTimerPreset(
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as Partial<MeditationPreset>
     if (!parsed || typeof parsed.interval1Seconds !== 'number') return fallback
+    const hadLegacyMixedDefaults =
+      parsed.interval1Bell?.sound === 'tingsha' &&
+      parsed.interval2Bell?.sound === 'crystal-bowl' &&
+      parsed.interval3Bell?.sound === 'zen-woodblock'
     return normalizePreset({
       ...fallback,
       ...parsed,
+      ...(hadLegacyMixedDefaults ? DEFAULT_BELL_SETTINGS : {}),
       name: `Daily Sigil · ${sigil.title}`,
     })
   } catch {

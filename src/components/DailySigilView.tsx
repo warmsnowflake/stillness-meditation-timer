@@ -9,7 +9,8 @@ import {
 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import {
-  DEFAULT_BELL_SETTINGS,
+  buildUniformBellSettings,
+  detectUniformBellSound,
   inferPhaseCount,
   presetToCalculatorFormula,
 } from '../engine/formulaParser'
@@ -24,6 +25,7 @@ import type {
   PhaseCount,
 } from '../types/timer'
 import { MindscapeSelectorCard } from './MindscapeSelectorCard'
+import { PhaseBellTuneSelector } from './PhaseBellTuneSelector'
 
 interface DailySigilViewProps {
   sigils: DailySigilItem[]
@@ -206,17 +208,22 @@ export function DailySigilView({
     ) {
       setSavedPhase2Sec(patch.interval2Seconds)
     }
-    onUpdateTimerPreset((prev) => ({
-      ...prev,
-      name: `Daily Sigil · ${selectedSigil.title}`,
-      interval1Label: prev.interval1Label || 'Phase 1',
-      interval2Label: prev.interval2Label || 'Phase 2',
-      interval3Label: prev.interval3Label || 'Phase 3',
-      interval4Label: prev.interval4Label || 'Phase 4',
-      suppressFinalIntervalBell: true,
-      ...DEFAULT_BELL_SETTINGS,
-      ...patch,
-    }))
+    onUpdateTimerPreset((prev) => {
+      const baseBell = prev.interval1Bell ?? { sound: 'tibetan-bowl', strikes: 1 }
+      return {
+        ...prev,
+        name: `Daily Sigil · ${selectedSigil.title}`,
+        interval1Label: prev.interval1Label || 'Phase 1',
+        interval2Label: prev.interval2Label || 'Phase 2',
+        interval3Label: prev.interval3Label || 'Phase 3',
+        interval4Label: prev.interval4Label || 'Phase 4',
+        interval2Bell: prev.interval2Bell ?? baseBell,
+        interval3Bell: prev.interval3Bell ?? baseBell,
+        interval4Bell: prev.interval4Bell ?? baseBell,
+        suppressFinalIntervalBell: true,
+        ...patch,
+      }
+    })
   }
 
   const handleSelectPhaseCount = (nextCount: PhaseCount) => {
@@ -735,6 +742,17 @@ export function DailySigilView({
           />
         </div>
 
+        <div
+          className="mt-3 border-t pt-3"
+          style={{ borderColor: 'var(--ios-separator)' }}
+        >
+          <PhaseBellTuneSelector
+            selectedSound={detectUniformBellSound(timerPreset)}
+            volume={settings.volume}
+            onSelectSound={(sound) => patchTimer(buildUniformBellSettings(sound))}
+          />
+        </div>
+
         <button
           id="begin-sigil-session-btn"
           type="button"
@@ -747,7 +765,7 @@ export function DailySigilView({
               selectedSigil,
             )
           }
-          className="ios-press mt-3 flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-semibold text-white shadow-sm"
+          className="ios-press mt-3.5 flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-semibold text-white shadow-sm"
           style={{ backgroundColor: 'var(--ios-amber)' }}
         >
           <Play className="h-4 w-4 fill-current" />

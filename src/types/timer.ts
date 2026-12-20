@@ -73,6 +73,8 @@ export interface LivingSoulConfig {
   secondsPerCount: number
   /** Audio chime density during the pyramid sequence */
   chimeMode: LivingSoulChimeMode
+  /** Uniform bell instrument used across all Living Soul transitions (default: 'tibetan-bowl') */
+  bellSound: BellSoundId
 }
 
 export interface LivingSoulSegmentMeta {
@@ -183,7 +185,7 @@ export interface AppSettings {
 }
 
 export interface PersistedAppState {
-  schemaVersion: 1 | 2 | 3 | 4
+  schemaVersion: 1 | 2 | 3 | 4 | 5
   activePresetId: string
   presets: MeditationPreset[]
   logs: SessionLogEntry[]
