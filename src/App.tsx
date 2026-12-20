@@ -6,16 +6,25 @@ import {
   Leaf,
   SlidersHorizontal,
   Snowflake,
+  Sparkles,
   Sun,
   Timer,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ActiveSessionModal } from './components/ActiveSessionModal'
+import { DailySigilView } from './components/DailySigilView'
 import { JournalStatsView } from './components/JournalStatsView'
 import { PresetsView } from './components/PresetsView'
 import { SeasonalBackdrop } from './components/SeasonalBackdrop'
 import { SettingsSheet } from './components/SettingsSheet'
 import { TimerConfigView } from './components/TimerConfigView'
+import {
+  DAILY_SIGILS_CATALOG,
+  loadCustomDailySigils,
+  loadDailySigilTimerPreset,
+  saveCustomDailySigils,
+  saveDailySigilTimerPreset,
+} from './data/dailySigils'
 import { resolveActiveSeason, SEASONS_CATALOG } from './engine/seasons'
 import { useMeditationSession } from './hooks/useMeditationSession'
 import {
@@ -26,13 +35,14 @@ import {
 } from './storage/persistence'
 import type {
   AppSettings,
+  DailySigilItem,
   MeditationPreset,
   PersistedAppState,
   SeasonMode,
   SessionLogEntry,
 } from './types/timer'
 
-type ActiveTab = 'timer' | 'presets' | 'journal'
+type ActiveTab = 'timer' | 'sigil' | 'presets' | 'journal'
 
 const SEASON_CYCLE: SeasonMode[] = [
   'autumn',
@@ -48,6 +58,26 @@ export function App() {
   const [appState, setAppState] = useState<PersistedAppState>(() =>
     loadPersistedState(),
   )
+  const [customSigils, setCustomSigils] = useState<DailySigilItem[]>(() =>
+    loadCustomDailySigils(),
+  )
+  const allSigils = useMemo(
+    () => [...customSigils, ...DAILY_SIGILS_CATALOG],
+    [customSigils],
+  )
+  const [selectedSigilId, setSelectedSigilId] = useState<string>(
+    () => allSigils[0]?.id ?? DAILY_SIGILS_CATALOG[0].id,
+  )
+  const selectedSigil = useMemo(
+    () =>
+      allSigils.find((s) => s.id === selectedSigilId) ??
+      allSigils[0] ??
+      DAILY_SIGILS_CATALOG[0],
+    [allSigils, selectedSigilId],
+  )
+  const [sigilTimerPreset, setSigilTimerPreset] = useState<MeditationPreset>(
+    () => loadDailySigilTimerPreset(DAILY_SIGILS_CATALOG[0]),
+  )
   const [activeTab, setActiveTab] = useState<ActiveTab>('timer')
   const [showSettings, setShowSettings] = useState(false)
   const [isDarkTheme, setIsDarkTheme] = useState(false)
@@ -55,6 +85,14 @@ export function App() {
   useEffect(() => {
     savePersistedState(appState)
   }, [appState])
+
+  useEffect(() => {
+    saveCustomDailySigils(customSigils)
+  }, [customSigils])
+
+  useEffect(() => {
+    saveDailySigilTimerPreset(sigilTimerPreset)
+  }, [sigilTimerPreset])
 
   // Sync light/dark class on <html>
   useEffect(() => {
@@ -134,10 +172,16 @@ export function App() {
       startBell: { sound: 'tibetan-bowl', strikes: 1 },
       interval1Label: 'Phase 1',
       interval1Seconds: 60,
-      interval1Bell: { sound: 'tingsha', strikes: 1 },
+      interval1Bell: { sound: 'tibetan-bowl', strikes: 1 },
       interval2Label: 'Phase 2',
       interval2Seconds: 0,
       interval2Bell: { sound: 'tibetan-bowl', strikes: 1 },
+      interval3Label: 'Phase 3',
+      interval3Seconds: 0,
+      interval3Bell: { sound: 'tibetan-bowl', strikes: 1 },
+      interval4Label: 'Phase 4',
+      interval4Seconds: 0,
+      interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
       repeatCount: 4,
       endBell: { sound: 'tibetan-bowl', strikes: 3 },
       coolDownSeconds: 60,
@@ -207,11 +251,50 @@ export function App() {
     [],
   )
 
+  const handleUpdateLogNote = useCallback(
+    (id: string, nextNote: string | undefined) => {
+      setAppState((prev) => ({
+        ...prev,
+        logs: prev.logs.map((l) => (l.id === id ? { ...l, note: nextNote } : l)),
+      }))
+    },
+    [],
+  )
+
   const handleDeleteLog = useCallback((id: string) => {
     setAppState((prev) => ({
       ...prev,
       logs: prev.logs.filter((l) => l.id !== id),
     }))
+  }, [])
+
+  const handleSelectSigil = useCallback(
+    (sigilId: string) => {
+      setSelectedSigilId(sigilId)
+      const found = allSigils.find((s) => s.id === sigilId)
+      if (found) {
+        setSigilTimerPreset((prev) => ({
+          ...prev,
+          name: `Daily Sigil · ${found.title}`,
+        }))
+      }
+    },
+    [allSigils],
+  )
+
+  const handleAddCustomSigil = useCallback((sigil: DailySigilItem) => {
+    setCustomSigils((prev) => [sigil, ...prev])
+    setSelectedSigilId(sigil.id)
+    setSigilTimerPreset((prev) => ({
+      ...prev,
+      name: `Daily Sigil · ${sigil.title}`,
+      interval1Seconds: sigil.defaultGazeSeconds,
+    }))
+  }, [])
+
+  const handleDeleteCustomSigil = useCallback((sigilId: string) => {
+    setCustomSigils((prev) => prev.filter((s) => s.id !== sigilId))
+    setSelectedSigilId(DAILY_SIGILS_CATALOG[0].id)
   }, [])
 
   const handleExportBackup = useCallback(() => {
@@ -323,9 +406,33 @@ export function App() {
           <TimerConfigView
             preset={activePreset}
             settings={appState.settings}
+            onUpdateSettings={(patch) =>
+              handleUpdateSettings((s) => ({ ...s, ...patch }))
+            }
             onUpdatePreset={handleUpdateActivePreset}
             onDuplicateAsNew={handleDuplicatePreset}
-            onStartSession={() => session.startSession(activePreset)}
+            onStartSession={() => session.startSession(activePreset, null)}
+          />
+        )}
+
+        {activeTab === 'sigil' && (
+          <DailySigilView
+            sigils={allSigils}
+            selectedSigil={selectedSigil}
+            timerPreset={sigilTimerPreset}
+            settings={appState.settings}
+            onUpdateSettings={(patch) =>
+              handleUpdateSettings((s) => ({ ...s, ...patch }))
+            }
+            onSelectSigil={handleSelectSigil}
+            onAddCustomSigil={handleAddCustomSigil}
+            onDeleteCustomSigil={handleDeleteCustomSigil}
+            onUpdateTimerPreset={(updater) =>
+              setSigilTimerPreset((prev) => updater(prev))
+            }
+            onStartSigilSession={(presetToRun, sigilToRun) =>
+              session.startSession(presetToRun, sigilToRun)
+            }
           />
         )}
 
@@ -341,7 +448,7 @@ export function App() {
               const target = appState.presets.find((p) => p.id === id)
               setAppState((p) => ({ ...p, activePresetId: id }))
               if (target) {
-                session.startSession(target)
+                session.startSession(target, null)
               }
             }}
             onCreateNewPreset={handleCreateNewPreset}
@@ -353,6 +460,7 @@ export function App() {
           <JournalStatsView
             logs={appState.logs}
             onAddManualSession={handleAddManualSession}
+            onUpdateLogNote={handleUpdateLogNote}
             onDeleteLog={handleDeleteLog}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
@@ -366,7 +474,7 @@ export function App() {
         className="ios-glass fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)]"
         style={{ borderColor: 'var(--ios-separator)' }}
       >
-        <div className="mx-auto grid max-w-lg grid-cols-3 px-2 py-2">
+        <div className="mx-auto grid max-w-lg grid-cols-4 px-2 py-2">
           <button
             id="tab-timer"
             type="button"
@@ -381,6 +489,22 @@ export function App() {
           >
             <Timer className="h-5 w-5" />
             Timer
+          </button>
+
+          <button
+            id="tab-sigil"
+            type="button"
+            onClick={() => setActiveTab('sigil')}
+            className="ios-press flex flex-col items-center gap-0.5 py-1 text-[11px] font-semibold"
+            style={{
+              color:
+                activeTab === 'sigil'
+                  ? 'var(--ios-amber)'
+                  : 'var(--ios-label-secondary)',
+            }}
+          >
+            <Sparkles className="h-5 w-5" />
+            Daily Sigil
           </button>
 
           <button
@@ -420,6 +544,11 @@ export function App() {
       {/* Full-Screen Active Session Player */}
       <ActiveSessionModal
         preset={session.activeSessionPreset}
+        activeSigil={session.activeSessionSigil}
+        settings={appState.settings}
+        onUpdateSettings={(patch) =>
+          handleUpdateSettings((s) => ({ ...s, ...patch }))
+        }
         status={session.status}
         snapshot={session.snapshot}
         dimmed={session.dimmed}

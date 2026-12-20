@@ -1,4 +1,9 @@
-import type { BellCue, MeditationPreset, PhaseCount } from '../types/timer'
+import type {
+  BellCue,
+  BellSoundId,
+  MeditationPreset,
+  PhaseCount,
+} from '../types/timer'
 
 export interface ParsedFormulaConfig {
   phaseCount: PhaseCount
@@ -16,21 +21,65 @@ export type FormulaParseResult =
   | { ok: true; value: ParsedFormulaConfig; normalizedFormula: string }
   | { ok: false; error: string }
 
-export const DEFAULT_BELL_SETTINGS: {
+export interface PhaseBellBundle {
   startBell: BellCue
   interval1Bell: BellCue
   interval2Bell: BellCue
   interval3Bell: BellCue
   interval4Bell: BellCue
   endBell: BellCue
-} = {
-  startBell: { sound: 'tibetan-bowl', strikes: 1 },
-  interval1Bell: { sound: 'tingsha', strikes: 1 },
-  interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
-  interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
-  interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
-  endBell: { sound: 'tibetan-bowl', strikes: 3 },
 }
+
+/**
+ * Builds uniform bell cues keeping the exact same tune across every phase
+ * (1 strike on start & phase transitions, 3 strikes on session completion).
+ */
+export function buildUniformBellSettings(
+  sound: BellSoundId = 'tibetan-bowl',
+): PhaseBellBundle {
+  return {
+    startBell: { sound, strikes: 1 },
+    interval1Bell: { sound, strikes: 1 },
+    interval2Bell: { sound, strikes: 1 },
+    interval3Bell: { sound, strikes: 1 },
+    interval4Bell: { sound, strikes: 1 },
+    endBell: { sound, strikes: 3 },
+  }
+}
+
+/**
+ * Returns the shared BellSoundId if start, all 4 phase bells, and endBell
+ * use the same instrument tune, or null if phases use mixed custom tunes.
+ */
+export function detectUniformBellSound(
+  preset: Pick<
+    MeditationPreset,
+    | 'startBell'
+    | 'interval1Bell'
+    | 'interval2Bell'
+    | 'interval3Bell'
+    | 'interval4Bell'
+    | 'endBell'
+  >,
+): BellSoundId | null {
+  const s = preset.startBell.sound
+  const i2 = (preset.interval2Bell ?? DEFAULT_BELL_SETTINGS.interval2Bell).sound
+  const i3 = (preset.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell).sound
+  const i4 = (preset.interval4Bell ?? DEFAULT_BELL_SETTINGS.interval4Bell).sound
+  if (
+    preset.interval1Bell.sound === s &&
+    i2 === s &&
+    i3 === s &&
+    i4 === s &&
+    preset.endBell.sound === s
+  ) {
+    return s
+  }
+  return null
+}
+
+export const DEFAULT_BELL_SETTINGS: PhaseBellBundle =
+  buildUniformBellSettings('tibetan-bowl')
 
 export function inferPhaseCount(preset: MeditationPreset): PhaseCount {
   if (

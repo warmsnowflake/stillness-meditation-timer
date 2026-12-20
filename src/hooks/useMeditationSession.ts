@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ambientMusicEngine } from '../engine/ambientMusic'
 import { bellEngine } from '../engine/bellSynthesizer'
 import { triggerHapticCue, wakeLockAdapter } from '../engine/platformAdapters'
 import {
@@ -8,6 +9,7 @@ import {
 } from '../engine/timeline'
 import type {
   AppSettings,
+  DailySigilItem,
   MeditationPreset,
   SessionLogEntry,
 } from '../types/timer'
@@ -26,6 +28,7 @@ export function useMeditationSession({
   onRecordSession,
 }: UseMeditationSessionArgs) {
   const [sessionPreset, setSessionPreset] = useState<MeditationPreset | null>(null)
+  const [sessionSigil, setSessionSigil] = useState<DailySigilItem | null>(null)
   const effectivePreset = sessionPreset ?? preset
   const segments = useMemo(
     () => buildSessionTimeline(effectivePreset),
@@ -49,6 +52,20 @@ export function useMeditationSession({
     bellEngine.setSessionVolume(settings.volume)
   }, [settings.volume])
 
+  // Sync live meditative music switches & volume adjustments during an active session
+  useEffect(() => {
+    if (status === 'running') {
+      ambientMusicEngine.startOrSwitch(
+        settings.ambientMusic ?? 'off',
+        settings.musicVolume ?? 0.45,
+      )
+    } else if (status === 'completed' || status === 'idle') {
+      if (status === 'completed') {
+        ambientMusicEngine.stop()
+      }
+    }
+  }, [status, settings.ambientMusic, settings.musicVolume])
+
   const recordRun = useCallback(
     (actualElapsedMs: number, note?: string) => {
       if (loggedCurrentRun) return
@@ -70,10 +87,12 @@ export function useMeditationSession({
         cyclesCompleted: completedCycles,
         totalCycles: effectivePreset.repeatCount,
         note,
+        sigilId: sessionSigil?.id,
+        sigilIntent: sessionSigil?.intent,
       })
       setLoggedCurrentRun(true)
     },
-    [loggedCurrentRun, onRecordSession, effectivePreset, segments],
+    [loggedCurrentRun, onRecordSession, effectivePreset, segments, sessionSigil],
   )
 
   const computeCurrentElapsedMs = useCallback((): number => {
@@ -166,6 +185,7 @@ export function useMeditationSession({
   useEffect(() => {
     return () => {
       bellEngine.stopSessionTrack()
+      ambientMusicEngine.stop()
       void wakeLockAdapter.release()
     }
   }, [])
@@ -177,6 +197,7 @@ export function useMeditationSession({
       accumulatedMsRef.current = current
       setElapsedMs(current)
       bellEngine.pauseSessionTrack()
+      ambientMusicEngine.pause()
       void wakeLockAdapter.release()
       return 'paused'
     })
@@ -187,6 +208,7 @@ export function useMeditationSession({
       if (prev !== 'paused') return prev
       anchorTimeRef.current = performance.now()
       bellEngine.resumeSessionTrack()
+      ambientMusicEngine.resume()
       void wakeLockAdapter.acquire(settings.keepAwake)
       return 'running'
     })
@@ -203,17 +225,19 @@ export function useMeditationSession({
 
     const totalMs = segments[segments.length - 1]?.endOffsetMs ?? 0
     if (nextOffsetMs >= totalMs) {
+      ambientMusicEngine.stop()
       setStatus('completed')
       setDimmed(false)
       void wakeLockAdapter.release()
     } else if (status === 'paused') {
+      ambientMusicEngine.resume()
       setStatus('running')
       void wakeLockAdapter.acquire(settings.keepAwake)
     }
   }, [status, snapshot, segments, settings.hapticsEnabled, settings.keepAwake])
 
   const startSession = useCallback(
-    (overridePreset?: MeditationPreset) => {
+    (overridePreset?: MeditationPreset, sigil: DailySigilItem | null = null) => {
       const targetPreset = overridePreset ?? preset
       const targetSegments = buildSessionTimeline(targetPreset)
 
@@ -229,6 +253,7 @@ export function useMeditationSession({
               ? targetSegments[targetSegments.length - 1].endOffsetMs
               : 0
           if (audioMs >= totalMs) {
+            ambientMusicEngine.stop()
             setElapsedMs(totalMs)
             accumulatedMsRef.current = totalMs
             setStatus((cur) => (cur === 'running' ? 'completed' : cur))
@@ -240,8 +265,14 @@ export function useMeditationSession({
         onRemoteSkip: () => skipSegment(),
       })
 
+      ambientMusicEngine.startOrSwitch(
+        settings.ambientMusic ?? 'off',
+        settings.musicVolume ?? 0.45,
+      )
+
       triggerHapticCue(settings.hapticsEnabled, [40])
       setSessionPreset(targetPreset)
+      setSessionSigil(sigil)
       setElapsedMs(0)
       setDimmed(false)
       setLoggedCurrentRun(false)
@@ -251,6 +282,8 @@ export function useMeditationSession({
     [
       preset,
       settings.volume,
+      settings.ambientMusic,
+      settings.musicVolume,
       settings.hapticsEnabled,
       settings.keepAwake,
       resumeSession,
@@ -263,11 +296,13 @@ export function useMeditationSession({
     (savePartial = true, note?: string) => {
       bellEngine.stopAll()
       bellEngine.stopSessionTrack()
-      if (savePartial && (status === 'completed' || elapsedMs >= 10_000)) {
+      ambientMusicEngine.stop()
+      if (savePartial && (status === 'completed' || elapsedMs >= 5_000)) {
         recordRun(elapsedMs, note)
       }
       setStatus('idle')
       setSessionPreset(null)
+      setSessionSigil(null)
       setElapsedMs(0)
       setDimmed(false)
       void wakeLockAdapter.release()
@@ -284,6 +319,7 @@ export function useMeditationSession({
 
   return {
     activeSessionPreset: effectivePreset,
+    activeSessionSigil: sessionSigil,
     segments,
     status,
     snapshot,

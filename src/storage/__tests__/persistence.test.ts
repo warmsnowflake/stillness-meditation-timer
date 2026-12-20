@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_BELL_SETTINGS,
+  detectUniformBellSound,
+} from '../../engine/formulaParser'
+import {
   CURRENT_SCHEMA_VERSION,
+  DEFAULT_PRESETS,
   LOGS_BACKUP_KEY,
   PRIMARY_STATE_KEY,
   createInitialState,
@@ -234,6 +239,56 @@ describe('Zero-Loss Mindfulness Log Persistence & Schema Migration', () => {
     expect(
       imported.nextState.presets.some((p) => p.id === 'custom-retreat-routine'),
     ).toBe(true)
+  })
+
+  it('uses one uniform tune across all phases by default, never uses zen-woodblock in defaults, and migrates v4 built-in woodblock presets', () => {
+    expect(detectUniformBellSound(DEFAULT_BELL_SETTINGS)).toBe('tibetan-bowl')
+
+    for (const preset of DEFAULT_PRESETS) {
+      const uniform = detectUniformBellSound(preset)
+      expect(uniform).not.toBeNull()
+      expect(uniform).not.toBe('zen-woodblock')
+    }
+
+    // Simulate a cached v4 built-in Box Breathing preset that still had zen-woodblock on Phase 3
+    const legacyV4Storage = createMemoryStorage({
+      [PRIMARY_STATE_KEY]: JSON.stringify({
+        schemaVersion: 4,
+        activePresetId: 'preset-box-breathing',
+        presets: [
+          {
+            id: 'preset-box-breathing',
+            name: 'Box Breathing (7s / 7s / 7s / 7s)',
+            phaseCount: 4,
+            prepSeconds: 5,
+            startBell: { sound: 'tibetan-bowl', strikes: 1 },
+            interval1Label: 'Phase 1',
+            interval1Seconds: 7,
+            interval1Bell: { sound: 'tingsha', strikes: 1 },
+            interval2Label: 'Phase 2',
+            interval2Seconds: 7,
+            interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
+            interval3Label: 'Phase 3',
+            interval3Seconds: 7,
+            interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
+            interval4Label: 'Phase 4',
+            interval4Seconds: 7,
+            interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
+            repeatCount: 10,
+            endBell: { sound: 'tibetan-bowl', strikes: 3 },
+            coolDownSeconds: 0,
+            suppressFinalIntervalBell: true,
+          },
+        ],
+        logs: [],
+        settings: {},
+      }),
+    })
+
+    const upgraded = loadPersistedState(legacyV4Storage)
+    const box = upgraded.presets.find((p) => p.id === 'preset-box-breathing')!
+    expect(detectUniformBellSound(box)).toBe('tibetan-bowl')
+    expect(box.interval3Bell?.sound).toBe('tibetan-bowl')
   })
 })
 

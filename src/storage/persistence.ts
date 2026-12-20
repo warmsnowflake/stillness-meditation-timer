@@ -1,4 +1,8 @@
-import { DEFAULT_BELL_SETTINGS, inferPhaseCount } from '../engine/formulaParser'
+import {
+  buildUniformBellSettings,
+  DEFAULT_BELL_SETTINGS,
+  inferPhaseCount,
+} from '../engine/formulaParser'
 import type {
   AppSettings,
   MeditationPreset,
@@ -20,7 +24,15 @@ const LEGACY_STATE_KEYS = [
   'stillness_meditation_state_v1',
 ] as const
 
-export const CURRENT_SCHEMA_VERSION = 4 as const
+export const CURRENT_SCHEMA_VERSION = 5 as const
+
+const BUILTIN_PRESET_IDS = new Set([
+  'preset-calc-default',
+  'preset-anulom-vilom',
+  'preset-box-breathing',
+  'preset-single-phase',
+  'preset-quick-demo',
+])
 
 export const DEFAULT_PRESETS: MeditationPreset[] = [
   {
@@ -28,115 +40,90 @@ export const DEFAULT_PRESETS: MeditationPreset[] = [
     name: 'Phase 1 Cycle',
     phaseCount: 1,
     prepSeconds: 80,
-    startBell: { sound: 'tibetan-bowl', strikes: 1 },
     interval1Label: 'Phase 1',
     interval1Seconds: 60,
-    interval1Bell: { sound: 'tingsha', strikes: 1 },
     interval2Label: 'Phase 2',
     interval2Seconds: 0,
-    interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
     interval3Label: 'Phase 3',
     interval3Seconds: 0,
-    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
     interval4Label: 'Phase 4',
     interval4Seconds: 0,
-    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 4,
-    endBell: { sound: 'tibetan-bowl', strikes: 3 },
     coolDownSeconds: 60,
     suppressFinalIntervalBell: true,
+    ...buildUniformBellSettings('tibetan-bowl'),
   },
   {
     id: 'preset-anulom-vilom',
     name: 'Anulom-Vilom (5s / 20s / 10s)',
     phaseCount: 3,
     prepSeconds: 5,
-    startBell: { sound: 'tibetan-bowl', strikes: 1 },
     interval1Label: 'Phase 1',
     interval1Seconds: 5,
-    interval1Bell: { sound: 'tingsha', strikes: 1 },
     interval2Label: 'Phase 2',
     interval2Seconds: 20,
-    interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
     interval3Label: 'Phase 3',
     interval3Seconds: 10,
-    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
     interval4Label: 'Phase 4',
     interval4Seconds: 0,
-    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 10,
-    endBell: { sound: 'tibetan-bowl', strikes: 3 },
     coolDownSeconds: 0,
     suppressFinalIntervalBell: true,
+    ...buildUniformBellSettings('tibetan-bowl'),
   },
   {
     id: 'preset-box-breathing',
     name: 'Box Breathing (7s / 7s / 7s / 7s)',
     phaseCount: 4,
     prepSeconds: 5,
-    startBell: { sound: 'tibetan-bowl', strikes: 1 },
     interval1Label: 'Phase 1',
     interval1Seconds: 7,
-    interval1Bell: { sound: 'tingsha', strikes: 1 },
     interval2Label: 'Phase 2',
     interval2Seconds: 7,
-    interval2Bell: { sound: 'crystal-bowl', strikes: 1 },
     interval3Label: 'Phase 3',
     interval3Seconds: 7,
-    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
     interval4Label: 'Phase 4',
     interval4Seconds: 7,
-    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 10,
-    endBell: { sound: 'tibetan-bowl', strikes: 3 },
     coolDownSeconds: 0,
     suppressFinalIntervalBell: true,
+    ...buildUniformBellSettings('tibetan-bowl'),
   },
   {
     id: 'preset-single-phase',
     name: 'Single Focus 25m',
     phaseCount: 1,
     prepSeconds: 10,
-    startBell: { sound: 'temple-gong', strikes: 1 },
     interval1Label: 'Phase 1',
     interval1Seconds: 25 * 60,
-    interval1Bell: { sound: 'tingsha', strikes: 1 },
     interval2Label: 'Phase 2',
     interval2Seconds: 0,
-    interval2Bell: { sound: 'silent', strikes: 1 },
     interval3Label: 'Phase 3',
     interval3Seconds: 0,
-    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
     interval4Label: 'Phase 4',
     interval4Seconds: 0,
-    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 1,
-    endBell: { sound: 'temple-gong', strikes: 3 },
     coolDownSeconds: 0,
     suppressFinalIntervalBell: true,
+    ...buildUniformBellSettings('temple-gong'),
   },
   {
     id: 'preset-quick-demo',
     name: 'Quick Bell Demo',
     phaseCount: 1,
     prepSeconds: 3,
-    startBell: { sound: 'tibetan-bowl', strikes: 1 },
     interval1Label: 'Phase 1',
     interval1Seconds: 10,
-    interval1Bell: { sound: 'tingsha', strikes: 1 },
     interval2Label: 'Phase 2',
     interval2Seconds: 0,
-    interval2Bell: { sound: 'zen-woodblock', strikes: 2 },
     interval3Label: 'Phase 3',
     interval3Seconds: 0,
-    interval3Bell: { sound: 'zen-woodblock', strikes: 1 },
     interval4Label: 'Phase 4',
     interval4Seconds: 0,
-    interval4Bell: { sound: 'tibetan-bowl', strikes: 1 },
     repeatCount: 2,
-    endBell: { sound: 'temple-gong', strikes: 2 },
     coolDownSeconds: 5,
     suppressFinalIntervalBell: true,
+    ...buildUniformBellSettings('tibetan-bowl'),
   },
 ]
 
@@ -146,23 +133,31 @@ export const DEFAULT_SETTINGS: AppSettings = {
   season: 'autumn',
   hapticsEnabled: true,
   keepAwake: true,
+  breathVisual: 'off',
+  ambientMusic: 'off',
+  musicVolume: 0.45,
 }
 
 export function normalizePreset(raw: MeditationPreset): MeditationPreset {
   const phaseCount = inferPhaseCount(raw)
+  const baseSound =
+    raw.interval1Bell?.sound ??
+    raw.startBell?.sound ??
+    DEFAULT_BELL_SETTINGS.interval1Bell.sound
+  const fallbackPhaseBell = { sound: baseSound, strikes: 1 as const }
   return {
     ...raw,
     phaseCount,
     interval1Label: raw.interval1Label || 'Phase 1',
     interval2Label: raw.interval2Label || 'Phase 2',
     interval2Seconds: raw.interval2Seconds ?? 0,
-    interval2Bell: raw.interval2Bell ?? DEFAULT_BELL_SETTINGS.interval2Bell,
+    interval2Bell: raw.interval2Bell ?? fallbackPhaseBell,
     interval3Label: raw.interval3Label || 'Phase 3',
     interval3Seconds: raw.interval3Seconds ?? 0,
-    interval3Bell: raw.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell,
+    interval3Bell: raw.interval3Bell ?? fallbackPhaseBell,
     interval4Label: raw.interval4Label || 'Phase 4',
     interval4Seconds: raw.interval4Seconds ?? 0,
-    interval4Bell: raw.interval4Bell ?? DEFAULT_BELL_SETTINGS.interval4Bell,
+    interval4Bell: raw.interval4Bell ?? fallbackPhaseBell,
   }
 }
 
@@ -256,8 +251,28 @@ export function loadPersistedState(
   }
 
   // Migrate user's existing presets in-place and append new built-in breathing presets
-  // (Anulom-Vilom & Box Breathing) if missing, without altering activePresetId or user presets!
-  const migratedPresets = primaryParsed.presets.map(normalizePreset)
+  // (Anulom-Vilom & Box Breathing) if missing, without altering activePresetId or user logs!
+  const needsUniformBellMigration = (primaryParsed.schemaVersion ?? 1) < 5
+  const migratedPresets = primaryParsed.presets.map((rawPreset) => {
+    const normalized = normalizePreset(rawPreset)
+    if (!needsUniformBellMigration) return normalized
+
+    const hadLegacyAutoBells =
+      BUILTIN_PRESET_IDS.has(normalized.id) ||
+      (normalized.interval1Bell?.sound === 'tingsha' &&
+        normalized.interval3Bell?.sound === 'zen-woodblock')
+
+    if (!hadLegacyAutoBells) return normalized
+
+    const preferredSound =
+      normalized.startBell.sound === 'zen-woodblock'
+        ? 'tibetan-bowl'
+        : normalized.startBell.sound
+    return {
+      ...normalized,
+      ...buildUniformBellSettings(preferredSound),
+    }
+  })
   const existingIds = new Set(migratedPresets.map((p) => p.id))
   for (const builtin of DEFAULT_PRESETS) {
     if (

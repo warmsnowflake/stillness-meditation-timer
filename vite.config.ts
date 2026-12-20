@@ -47,10 +47,13 @@ function stillnessOfflineSwPlugin(): Plugin {
         hash.update(readFileSync(join(outDir, rel.slice(2))))
       }
       const version = hash.digest('hex').slice(0, 12)
+      const cachePrefix =
+        process.env.STILLNESS_CACHE_PREFIX || 'stillness-offline'
       const precacheUrls = Array.from(new Set(['./', ...files]))
 
       const swSource = `/* Stillness Offline PWA Service Worker — build ${version} */
-const CACHE_NAME = 'stillness-offline-${version}';
+const CACHE_PREFIX = '${cachePrefix}-';
+const CACHE_NAME = CACHE_PREFIX + '${version}';
 const PRECACHE_URLS = ${JSON.stringify(precacheUrls, null, 2)};
 
 self.addEventListener('install', (event) => {
@@ -69,7 +72,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('stillness-offline-') && k !== CACHE_NAME)
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
             .map((k) => caches.delete(k))
         )
       )

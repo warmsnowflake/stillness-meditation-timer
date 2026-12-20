@@ -74,6 +74,17 @@ export interface TimelineSegment {
   onCompleteBell: BellCue | null
 }
 
+export interface DailySigilItem {
+  id: string
+  dateLabel: string
+  title: string
+  intent: string
+  imageUrl: string
+  sourceAttribution?: string
+  defaultGazeSeconds: number
+  isCustom?: boolean
+}
+
 export interface SessionLogEntry {
   id: string
   presetId: string
@@ -84,6 +95,8 @@ export interface SessionLogEntry {
   cyclesCompleted: number
   totalCycles: number
   note?: string
+  sigilId?: string
+  sigilIntent?: string
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark'
@@ -97,16 +110,33 @@ export type SeasonMode =
   | 'autumn'
   | 'off'
 
+export type BreathVisualMode =
+  | 'off'
+  | 'coral-orb'
+  | 'heart-coherence'
+  | 'fibonacci'
+  | 'phase-orbit'
+
+export type AmbientMusicId =
+  | 'off'
+  | 'heart-opening'
+  | 'vagal-calm'
+  | 'earth-drone'
+  | 'singing-bowls'
+
 export interface AppSettings {
   volume: number
   theme: ThemePreference
   season: SeasonMode
   hapticsEnabled: boolean
   keepAwake: boolean
+  breathVisual: BreathVisualMode
+  ambientMusic: AmbientMusicId
+  musicVolume: number
 }
 
 export interface PersistedAppState {
-  schemaVersion: 1 | 2 | 3 | 4
+  schemaVersion: 1 | 2 | 3 | 4 | 5
   activePresetId: string
   presets: MeditationPreset[]
   logs: SessionLogEntry[]

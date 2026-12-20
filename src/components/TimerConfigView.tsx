@@ -12,7 +12,12 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { getBellName } from '../engine/bellSynthesizer'
-import { DEFAULT_BELL_SETTINGS, inferPhaseCount } from '../engine/formulaParser'
+import {
+  buildUniformBellSettings,
+  DEFAULT_BELL_SETTINGS,
+  detectUniformBellSound,
+  inferPhaseCount,
+} from '../engine/formulaParser'
 import {
   computeTotalSessionSeconds,
   formatClock,
@@ -28,10 +33,13 @@ import type {
 import { BellPickerSheet } from './BellPickerSheet'
 import { CalculatorEntryView } from './CalculatorEntryView'
 import { DurationPickerSheet } from './DurationPickerSheet'
+import { MindscapeSelectorCard } from './MindscapeSelectorCard'
+import { PhaseBellTuneSelector } from './PhaseBellTuneSelector'
 
 interface TimerConfigViewProps {
   preset: MeditationPreset
   settings: AppSettings
+  onUpdateSettings: (patch: Partial<AppSettings>) => void
   onUpdatePreset: (updater: (prev: MeditationPreset) => MeditationPreset) => void
   onDuplicateAsNew: () => void
   onStartSession: () => void
@@ -63,6 +71,7 @@ function formatBellSummary(cue: BellCue): string {
 export function TimerConfigView({
   preset,
   settings,
+  onUpdateSettings,
   onUpdatePreset,
   onDuplicateAsNew,
   onStartSession,
@@ -102,7 +111,7 @@ export function TimerConfigView({
           interval2Seconds: 20,
           interval3Label: p.interval3Label || 'Phase 3',
           interval3Seconds: 10,
-          interval3Bell: p.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell,
+          interval3Bell: p.interval3Bell ?? p.interval1Bell,
           interval4Seconds: 0,
         }
       }
@@ -113,10 +122,10 @@ export function TimerConfigView({
         interval2Seconds: 7,
         interval3Label: p.interval3Label || 'Phase 3',
         interval3Seconds: 7,
-        interval3Bell: p.interval3Bell ?? DEFAULT_BELL_SETTINGS.interval3Bell,
+        interval3Bell: p.interval3Bell ?? p.interval1Bell,
         interval4Label: p.interval4Label || 'Phase 4',
         interval4Seconds: 7,
-        interval4Bell: p.interval4Bell ?? DEFAULT_BELL_SETTINGS.interval4Bell,
+        interval4Bell: p.interval4Bell ?? p.interval1Bell,
       }
     })
   }
@@ -190,6 +199,7 @@ export function TimerConfigView({
       {entryMode === 'calculator' ? (
         <CalculatorEntryView
           preset={preset}
+          volume={settings.volume}
           onUpdatePreset={onUpdatePreset}
           onDuplicateAsNew={onDuplicateAsNew}
           onStartSession={onStartSession}
@@ -237,6 +247,23 @@ export function TimerConfigView({
               style={{ backgroundColor: 'var(--ios-fill-secondary)' }}
             >
               Formula: {formatPresetFormula(preset)}
+            </div>
+
+            <div
+              className="mt-3.5 border-t pt-3"
+              style={{ borderColor: 'var(--ios-separator)' }}
+            >
+              <PhaseBellTuneSelector
+                label="Set Same Tune for All Phases"
+                selectedSound={detectUniformBellSound(preset)}
+                volume={settings.volume}
+                onSelectSound={(sound) =>
+                  onUpdatePreset((prev) => ({
+                    ...prev,
+                    ...buildUniformBellSettings(sound),
+                  }))
+                }
+              />
             </div>
 
             <div className="mt-4 flex items-center gap-2.5">
@@ -794,6 +821,12 @@ export function TimerConfigView({
           </section>
         </div>
       )}
+
+      {/* Pre-Session Breathwork Visualization & Soft Meditative Music */}
+      <MindscapeSelectorCard
+        settings={settings}
+        onUpdateSettings={onUpdateSettings}
+      />
 
       {/* Modals / Bottom Sheets for Custom Mode */}
       {bellSlot && (
