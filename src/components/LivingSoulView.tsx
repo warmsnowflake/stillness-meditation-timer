@@ -305,13 +305,18 @@ export function LivingSoulView({
               id="ls-loop-count"
               className="tabular-clock min-w-[2.4rem] text-center text-sm font-bold"
             >
-              {cfg.pyramidLoops}×
+              {cfg.continuousLoops ? '∞' : `${cfg.pyramidLoops}×`}
             </span>
             <button
               id="ls-loop-plus"
               type="button"
-              onClick={() => patchConfig({ pyramidLoops: cfg.pyramidLoops + 1 })}
-              disabled={cfg.pyramidLoops >= 12}
+              onClick={() =>
+                patchConfig({
+                  continuousLoops: false,
+                  pyramidLoops: cfg.pyramidLoops + 1,
+                })
+              }
+              disabled={cfg.pyramidLoops >= 12 && !cfg.continuousLoops}
               className="ios-press flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-35"
               style={{ backgroundColor: 'var(--ios-fill)' }}
               aria-label="Increase pyramid loops"
@@ -321,16 +326,18 @@ export function LivingSoulView({
           </div>
         </div>
 
-        {/* Quick Loop Pills */}
-        <div className="flex items-center gap-1.5">
+        {/* Quick Loop Pills + ∞ Keep Going */}
+        <div className="flex flex-wrap items-center gap-1.5">
           {LOOP_PRESETS.map((n) => {
-            const active = cfg.pyramidLoops === n
+            const active = !cfg.continuousLoops && cfg.pyramidLoops === n
             return (
               <button
                 key={n}
                 id={`ls-loop-pill-${n}`}
                 type="button"
-                onClick={() => patchConfig({ pyramidLoops: n })}
+                onClick={() =>
+                  patchConfig({ pyramidLoops: n, continuousLoops: false })
+                }
                 className="ios-press flex-1 rounded-xl py-1.5 text-xs font-semibold transition-colors"
                 style={{
                   backgroundColor: active
@@ -343,6 +350,23 @@ export function LivingSoulView({
               </button>
             )
           })}
+          <button
+            id="ls-loop-pill-continuous"
+            type="button"
+            onClick={() =>
+              patchConfig({ continuousLoops: !cfg.continuousLoops })
+            }
+            className="ios-press flex-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors"
+            style={{
+              backgroundColor: cfg.continuousLoops
+                ? 'var(--ios-amber)'
+                : 'var(--ios-fill)',
+              color: cfg.continuousLoops ? '#ffffff' : 'var(--ios-label)',
+            }}
+            title="Keep looping Ascending-Descending until you press Stop"
+          >
+            ∞ Keep Going
+          </button>
         </div>
 
         {/* Count Pace / Tempo */}

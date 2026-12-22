@@ -150,6 +150,7 @@ export function App() {
     preset: activePreset,
     settings: appState.settings,
     onRecordSession: handleRecordSession,
+    onNavigateToJournal: () => setActiveTab('journal'),
   })
 
   const handleUpdateActivePreset = useCallback(
@@ -638,12 +639,16 @@ export function App() {
         }
         status={session.status}
         snapshot={session.snapshot}
+        isContinuousActive={session.isContinuousActive}
+        lingeringOvertimeSeconds={session.lingeringOvertimeSeconds}
         dimmed={session.dimmed}
         hasSeasonalBackdrop={activeSeason !== null}
         onToggleDim={session.setDimmed}
         onPause={session.pauseSession}
         onResume={session.resumeSession}
         onSkip={session.skipSegment}
+        onToggleContinuousRepeat={session.toggleContinuousRepeatLive}
+        onStopSession={session.stopSessionToJournal}
         onStrikeBell={session.strikeBellManual}
         onFinish={session.finishAndClose}
       />

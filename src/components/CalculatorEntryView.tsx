@@ -518,24 +518,51 @@ export function CalculatorEntryView({
               />
             )}
 
-            {/* Repeat Multiplier (* N) */}
-            <div className="flex items-center justify-between gap-2 py-1">
+            {/* Repeat Multiplier (* N or ∞ Continuous) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 py-1">
               <span
                 className="text-xs font-semibold uppercase tracking-wider"
                 style={{ color: 'var(--ios-label-secondary)' }}
               >
                 Repeat ×
               </span>
-              <NumericUnitBox
-                id="calc-repeat"
-                ariaLabel="Repeat cycles"
-                value={preset.repeatCount}
-                min={1}
-                max={99}
-                prefix="×"
-                unitColor="var(--ios-tint)"
-                onCommit={(val) => updateWithDefaultBells({ repeatCount: val })}
-              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  id="calc-continuous-repeat-btn"
+                  type="button"
+                  onClick={() =>
+                    updateWithDefaultBells({
+                      continuousRepeat: !preset.continuousRepeat,
+                    })
+                  }
+                  className="ios-press rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors"
+                  style={{
+                    backgroundColor: preset.continuousRepeat
+                      ? 'var(--ios-amber)'
+                      : 'var(--ios-fill-secondary)',
+                    color: preset.continuousRepeat
+                      ? '#ffffff'
+                      : 'var(--ios-label-secondary)',
+                  }}
+                  title="Continue repeating rounds until you manually press Stop"
+                >
+                  ∞ Keep Going
+                </button>
+                {!preset.continuousRepeat && (
+                  <NumericUnitBox
+                    id="calc-repeat"
+                    ariaLabel="Repeat cycles"
+                    value={preset.repeatCount}
+                    min={1}
+                    max={99}
+                    prefix="×"
+                    unitColor="var(--ios-tint)"
+                    onCommit={(val) =>
+                      updateWithDefaultBells({ repeatCount: val })
+                    }
+                  />
+                )}
+              </div>
             </div>
           </div>
 

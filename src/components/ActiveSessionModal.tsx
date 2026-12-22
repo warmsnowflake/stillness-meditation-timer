@@ -2,6 +2,7 @@ import {
   Activity,
   Bell,
   CheckCircle2,
+  Infinity as InfinityIcon,
   Moon,
   Music,
   Pause,
@@ -40,12 +41,16 @@ interface ActiveSessionModalProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void
   status: SessionStatus
   snapshot: TimelineSnapshot
+  isContinuousActive?: boolean
+  lingeringOvertimeSeconds?: number
   dimmed: boolean
   hasSeasonalBackdrop?: boolean
   onToggleDim: (next: boolean) => void
   onPause: () => void
   onResume: () => void
   onSkip: () => void
+  onToggleContinuousRepeat: () => void
+  onStopSession: () => void
   onStrikeBell: () => void
   onFinish: (saveSession: boolean, note?: string) => void
 }
@@ -225,12 +230,16 @@ export function ActiveSessionModal({
   onUpdateSettings,
   status,
   snapshot,
+  isContinuousActive = false,
+  lingeringOvertimeSeconds = 0,
   dimmed,
   hasSeasonalBackdrop = false,
   onToggleDim,
   onPause,
   onResume,
   onSkip,
+  onToggleContinuousRepeat,
+  onStopSession,
   onStrikeBell,
   onFinish,
 }: ActiveSessionModalProps) {
@@ -245,6 +254,7 @@ export function ActiveSessionModal({
 
   if (status === 'idle') return null
 
+  const isLingering = status === 'lingering'
   const remainingSeconds = snapshot.segmentRemainingMs / 1000
   const totalRemainingSeconds = snapshot.totalRemainingMs / 1000
   const seg = snapshot.activeSegment
@@ -256,22 +266,28 @@ export function ActiveSessionModal({
   const visualPalette =
     visualMode !== 'off' ? getVisualizerPalette(visualMode) : null
   const musicActive = (settings.ambientMusic ?? 'off') !== 'off'
+  const effectiveVisualPhase: SessionPhaseKind = isLingering
+    ? 'cooldown'
+    : seg.phase
   const breathKin = computeBreathKinematics(
-    seg.phase,
+    effectiveVisualPhase,
     phaseCount,
     snapshot.segmentProgress,
-    snapshot.totalElapsedMs,
-    lsMeta,
+    snapshot.totalElapsedMs + lingeringOvertimeSeconds * 1000,
+    isLingering ? undefined : lsMeta,
     cycleDurationsSec,
   )
-  const activeCueLabel =
-    lsMeta && lsLiveBeat
+  const activeCueLabel = isLingering
+    ? musicActive
+      ? 'Soundscape Playing · Press Stop to Journal'
+      : 'Resting in Stillness · Press Stop to Journal'
+    : lsMeta && lsLiveBeat
       ? `${lsMeta.direction === 'inhale' ? 'Breathe In' : 'Breathe Out'} · Count ${lsLiveBeat.currentCount} of ${lsMeta.targetCounts}`
       : breathKin.cueLabel
   const isDark =
     typeof document !== 'undefined' &&
     document.documentElement.classList.contains('dark')
-  const phasePalette = getPhasePalette(seg.phase)
+  const phasePalette = getPhasePalette(effectiveVisualPhase)
   const badgeColor = visualPalette
     ? visualPalette.orbHex
     : isDark
@@ -283,7 +299,14 @@ export function ActiveSessionModal({
       ? phasePalette.softBgDark
       : phasePalette.softBgLight
 
-  if (dimmed && status === 'running') {
+  const totalPracticedSeconds = Math.round(
+    snapshot.totalElapsedMs / 1000 + lingeringOvertimeSeconds,
+  )
+  const completedRoundsCount = snapshot.isComplete
+    ? Math.max(preset.repeatCount, seg.cycle ?? preset.repeatCount)
+    : Math.max(1, seg.cycle ?? 1)
+
+  if (dimmed && (status === 'running' || isLingering)) {
     return (
       <button
         id="zen-dim-overlay"
@@ -301,15 +324,19 @@ export function ActiveSessionModal({
               />
             </div>
             <div className="tabular-clock shrink-0 pb-[max(0.35rem,env(safe-area-inset-bottom))] text-xs font-medium text-white/45">
-              {formatClock(remainingSeconds)} · Tap to show controls
+              {isLingering
+                ? `+${formatClock(lingeringOvertimeSeconds)} · Tap to show controls`
+                : `${formatClock(remainingSeconds)} · Tap to show controls`}
             </div>
           </>
         ) : (
           <>
             <div className="tabular-clock text-4xl font-light tracking-tight">
-              {lsMeta && lsLiveBeat
-                ? `${lsLiveBeat.currentCount} / ${lsMeta.targetCounts}`
-                : formatClock(remainingSeconds)}
+              {isLingering
+                ? `+${formatClock(lingeringOvertimeSeconds)}`
+                : lsMeta && lsLiveBeat
+                  ? `${lsLiveBeat.currentCount} / ${lsMeta.targetCounts}`
+                  : formatClock(remainingSeconds)}
             </div>
             <div className="mt-2 text-xs">
               {activeCueLabel} · Tap anywhere to show controls
@@ -338,11 +365,13 @@ export function ActiveSessionModal({
             <div className="pointer-events-none absolute bottom-2 left-2.5 flex items-center gap-2 rounded-2xl border border-white/12 bg-black/70 px-2.5 py-1.5 backdrop-blur-md">
               <BreathworkVisualizerCanvas
                 mode={visualMode}
-                phase={seg.phase}
+                phase={effectiveVisualPhase}
                 phaseCount={phaseCount}
                 segmentProgress={snapshot.segmentProgress}
-                totalElapsedMs={snapshot.totalElapsedMs}
-                livingSoulMeta={lsMeta}
+                totalElapsedMs={
+                  snapshot.totalElapsedMs + lingeringOvertimeSeconds * 1000
+                }
+                livingSoulMeta={isLingering ? undefined : lsMeta}
                 size={68}
                 forceDark
               />
@@ -354,7 +383,9 @@ export function ActiveSessionModal({
                   {activeCueLabel}
                 </div>
                 <div className="text-[10px] text-white/60">
-                  {phaseCount === 1 ? 'Coherence Pacer' : `${phaseCount}-Phase Breath`}
+                  {phaseCount === 1
+                    ? 'Coherence Pacer'
+                    : `${phaseCount}-Phase Breath`}
                 </div>
               </div>
             </div>
@@ -389,15 +420,17 @@ export function ActiveSessionModal({
             {/* Compact Ring + Countdown + Phase */}
             <div className="flex min-w-0 items-center gap-2">
               <CountdownRingCanvas
-                progress={snapshot.segmentProgress}
-                phase={seg.phase}
+                progress={isLingering ? 0 : snapshot.segmentProgress}
+                phase={effectiveVisualPhase}
                 size={28}
               />
               <span
                 id="active-countdown-clock"
                 className="tabular-clock text-base font-bold tracking-tight text-white"
               >
-                {formatClock(remainingSeconds)}
+                {isLingering
+                  ? `+${formatClock(lingeringOvertimeSeconds)}`
+                  : formatClock(remainingSeconds)}
               </span>
               <span
                 className="truncate rounded-full px-2 py-0.5 text-[11px] font-semibold"
@@ -406,15 +439,45 @@ export function ActiveSessionModal({
                   color: phasePalette.strokeDark,
                 }}
               >
-                {seg.label}
-                {seg.cycle !== null && seg.totalCycles > 1
-                  ? ` ${seg.cycle}/${seg.totalCycles}`
-                  : ''}
+                {isLingering
+                  ? 'Stillness'
+                  : `${seg.label}${
+                      seg.cycle !== null
+                        ? isContinuousActive
+                          ? ` ${seg.cycle}·∞`
+                          : seg.totalCycles > 1
+                            ? ` ${seg.cycle}/${seg.totalCycles}`
+                            : ''
+                        : ''
+                    }`}
               </span>
             </div>
 
             {/* Minimal Icon Controls */}
             <div className="flex shrink-0 items-center gap-1">
+              <button
+                id="live-sigil-continuous-btn"
+                type="button"
+                onClick={onToggleContinuousRepeat}
+                className="ios-press flex h-8 w-8 items-center justify-center rounded-full"
+                style={{
+                  backgroundColor: isContinuousActive
+                    ? 'rgba(245, 176, 65, 0.34)'
+                    : 'rgba(255, 255, 255, 0.12)',
+                  color: isContinuousActive
+                    ? '#f5b041'
+                    : 'rgba(255, 255, 255, 0.85)',
+                }}
+                aria-label="Toggle continuous rounds"
+                title={
+                  isContinuousActive
+                    ? 'Continuous rounds ON (tap to finish after current round)'
+                    : 'Keep repeating rounds continuously'
+                }
+              >
+                <InfinityIcon className="h-3.5 w-3.5" />
+              </button>
+
               <button
                 id="live-sigil-mindscape-btn"
                 type="button"
@@ -430,8 +493,8 @@ export function ActiveSessionModal({
                       ? '#60a5fa'
                       : 'rgba(255, 255, 255, 0.85)',
                 }}
-                aria-label="Breath visual and soft music options"
-                title="Breath visual & music"
+                aria-label="Breath visual and soundscape options"
+                title="Breath visual & soundscape"
               >
                 <Music className="h-3.5 w-3.5" />
               </button>
@@ -458,20 +521,23 @@ export function ActiveSessionModal({
                 <Moon className="h-3.5 w-3.5" />
               </button>
 
-              {(cyclePhases.length > 1 || preset.repeatCount > 1) && (
-                <button
-                  id="skip-phase-btn"
-                  type="button"
-                  onClick={onSkip}
-                  className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white/85"
-                  aria-label="Skip phase"
-                  title="Skip phase"
-                >
-                  <SkipForward className="h-3.5 w-3.5" />
-                </button>
-              )}
+              {!isLingering &&
+                (cyclePhases.length > 1 ||
+                  preset.repeatCount > 1 ||
+                  isContinuousActive) && (
+                  <button
+                    id="skip-phase-btn"
+                    type="button"
+                    onClick={onSkip}
+                    className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white/85"
+                    aria-label="Skip phase"
+                    title="Skip phase"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                  </button>
+                )}
 
-              {status === 'running' ? (
+              {status === 'running' || isLingering ? (
                 <button
                   id="pause-session-btn"
                   type="button"
@@ -498,10 +564,15 @@ export function ActiveSessionModal({
               <button
                 id="end-session-btn"
                 type="button"
-                onClick={() => onFinish(true)}
-                className="ios-press flex h-8 w-8 items-center justify-center rounded-full bg-white/12 text-white/85"
-                aria-label="End session"
-                title="End session"
+                onClick={onStopSession}
+                className="ios-press flex h-8 w-8 items-center justify-center rounded-full text-white"
+                style={{
+                  backgroundColor: isLingering
+                    ? 'var(--ios-danger)'
+                    : 'rgba(255, 255, 255, 0.16)',
+                }}
+                aria-label="Stop session and open journal"
+                title="Stop session & open Mindful Log"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
               </button>
@@ -542,8 +613,14 @@ export function ActiveSessionModal({
               style={{ color: 'var(--ios-label-tertiary)' }}
             >
               {status === 'completed'
-                ? 'Session Finished'
-                : `Total Remaining · ${formatClock(totalRemainingSeconds)}`}
+                ? 'Stopped · Ready for Mindful Log'
+                : isLingering
+                  ? musicActive
+                    ? `Timer Complete · Soundscape Playing (+${formatClock(lingeringOvertimeSeconds)})`
+                    : `Timer Complete · Resting in Stillness (+${formatClock(lingeringOvertimeSeconds)})`
+                  : isContinuousActive
+                    ? `Continuous Flow (∞) · Elapsed ${formatClock(snapshot.totalElapsedMs / 1000)}`
+                    : `Total Remaining · ${formatClock(totalRemainingSeconds)}`}
             </div>
           </div>
 
@@ -564,7 +641,7 @@ export function ActiveSessionModal({
                       ? 'var(--ios-amber)'
                       : 'var(--ios-label)',
                 }}
-                aria-label="Choose breathwork visual or meditative music"
+                aria-label="Choose breathwork visual or nature soundscape"
               >
                 <Activity className="h-3.5 w-3.5" />
                 <Music className="h-3.5 w-3.5" />
@@ -594,7 +671,7 @@ export function ActiveSessionModal({
             </div>
           )}
 
-          {/* Floating Mid-Session Breath Visual & Soft Music Popover */}
+          {/* Floating Mid-Session Breath Visual & Soundscape Popover */}
           {showLiveMindscape && status !== 'completed' && (
             <div className="absolute inset-x-0 top-11 z-30">
               <div className="mb-1 flex justify-end">
@@ -617,7 +694,7 @@ export function ActiveSessionModal({
           )}
         </div>
 
-        {/* Center Ring, Breathwork Visualization, or Completion Reflection */}
+        {/* Center Ring, Breathwork Visualization, or Journal Reflection (only after user presses Stop) */}
         {status === 'completed' ? (
           <div className="mx-auto my-auto w-full max-w-sm text-center">
             <div
@@ -634,9 +711,9 @@ export function ActiveSessionModal({
               className="mt-1 text-sm"
               style={{ color: 'var(--ios-label-secondary)' }}
             >
-              {formatHumanDuration(snapshot.totalDurationMs / 1000)} across{' '}
-              {preset.repeatCount}{' '}
-              {preset.repeatCount === 1 ? 'cycle' : 'cycles'}
+              {formatHumanDuration(Math.max(1, totalPracticedSeconds))} across{' '}
+              {completedRoundsCount}{' '}
+              {completedRoundsCount === 1 ? 'round' : 'rounds'}
             </p>
 
             <div className="ios-card mt-6 p-4 text-left">
@@ -670,58 +747,133 @@ export function ActiveSessionModal({
             >
               Save to Mindful Log
             </button>
+
+            <button
+              id="discard-session-btn"
+              type="button"
+              onClick={() => {
+                setReflectionNote('')
+                onFinish(false)
+              }}
+              className="ios-press mt-2.5 inline-block px-3 py-1.5 text-xs font-medium"
+              style={{ color: 'var(--ios-label-tertiary)' }}
+            >
+              Discard without saving
+            </button>
           </div>
         ) : (
           <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center">
-            {/* Cycle & Phase Badge */}
+            {/* Cycle, Phase & Live "∞ Keep Going" Flow Badge Row */}
             <div className="mb-2.5 flex flex-wrap items-center justify-center gap-2">
-              <span
-                className="rounded-full px-3 py-1 text-xs font-semibold"
-                style={{
-                  backgroundColor: badgeBg,
-                  color: badgeColor,
-                }}
-              >
-                {lsMeta ? lsMeta.stageLabel : seg.label}
-              </span>
-              {lsMeta ? (
-                <span
-                  className="rounded-full px-3 py-1 text-xs font-semibold"
-                  style={{ backgroundColor: 'var(--ios-fill)' }}
-                >
-                  {lsMeta.stage === 'ascending' || lsMeta.stage === 'descending'
-                    ? `${lsMeta.inhaleCounts} In : ${lsMeta.exhaleCounts} Out${
-                        lsMeta.totalLoops > 1 && lsMeta.loopIndex !== null
-                          ? ` · Loop ${lsMeta.loopIndex}/${lsMeta.totalLoops}`
-                          : ''
-                      }`
-                    : `Breath ${lsMeta.stepIndexInStage} of ${lsMeta.totalStepsInStage}`}
-                </span>
-              ) : (
-                seg.cycle !== null && (
+              {isLingering ? (
+                <>
                   <span
                     className="rounded-full px-3 py-1 text-xs font-semibold"
-                    style={{ backgroundColor: 'var(--ios-fill)' }}
+                    style={{
+                      backgroundColor: badgeBg,
+                      color: badgeColor,
+                    }}
                   >
-                    Cycle {seg.cycle} of {seg.totalCycles}
+                    {musicActive
+                      ? 'Timer Finished · Soundscape Continuing'
+                      : 'Timer Finished · Resting in Stillness'}
                   </span>
-                )
+                  <button
+                    id="live-continue-rounds-btn"
+                    type="button"
+                    onClick={onToggleContinuousRepeat}
+                    className="ios-press inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold text-white"
+                    style={{ backgroundColor: 'var(--ios-amber)' }}
+                  >
+                    <InfinityIcon className="h-3.5 w-3.5" />
+                    Continue Rounds
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span
+                    className="rounded-full px-3 py-1 text-xs font-semibold"
+                    style={{
+                      backgroundColor: badgeBg,
+                      color: badgeColor,
+                    }}
+                  >
+                    {lsMeta ? lsMeta.stageLabel : seg.label}
+                  </span>
+                  {lsMeta ? (
+                    <span
+                      className="rounded-full px-3 py-1 text-xs font-semibold"
+                      style={{ backgroundColor: 'var(--ios-fill)' }}
+                    >
+                      {lsMeta.stage === 'ascending' ||
+                      lsMeta.stage === 'descending'
+                        ? `${lsMeta.inhaleCounts} In : ${lsMeta.exhaleCounts} Out${
+                            isContinuousActive && lsMeta.loopIndex !== null
+                              ? ` · Loop ${lsMeta.loopIndex} · ∞`
+                              : lsMeta.totalLoops > 1 &&
+                                  lsMeta.loopIndex !== null
+                                ? ` · Loop ${lsMeta.loopIndex}/${lsMeta.totalLoops}`
+                                : ''
+                          }`
+                        : `Breath ${lsMeta.stepIndexInStage} of ${lsMeta.totalStepsInStage}`}
+                    </span>
+                  ) : (
+                    seg.cycle !== null && (
+                      <span
+                        className="rounded-full px-3 py-1 text-xs font-semibold"
+                        style={{ backgroundColor: 'var(--ios-fill)' }}
+                      >
+                        {isContinuousActive
+                          ? `Round ${seg.cycle} · ∞`
+                          : `Cycle ${seg.cycle} of ${seg.totalCycles}`}
+                      </span>
+                    )
+                  )}
+
+                  {/* 1-Tap Mid-Session "∞ Keep Going" Flow Toggle */}
+                  <button
+                    id="live-toggle-continuous-btn"
+                    type="button"
+                    onClick={onToggleContinuousRepeat}
+                    className="ios-press inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors"
+                    style={{
+                      backgroundColor: isContinuousActive
+                        ? 'var(--ios-amber)'
+                        : 'var(--ios-fill)',
+                      color: isContinuousActive
+                        ? '#ffffff'
+                        : 'var(--ios-label-secondary)',
+                    }}
+                    title={
+                      isContinuousActive
+                        ? 'Continuous rounds active — tap to finish after current round'
+                        : 'Feeling good? Tap to keep repeating rounds past your target without restarting'
+                    }
+                  >
+                    <InfinityIcon className="h-3.5 w-3.5" />
+                    {isContinuousActive ? 'Flowing' : 'Keep Going'}
+                  </button>
+                </>
               )}
             </div>
 
             {visualMode !== 'off' ? (
-              /* Zen Organic Morphing Breathing Orb Stage (deepbreathingexercises.com aesthetic) */
+              /* Zen Organic Morphing Breathing Orb Stage */
               <div className="my-2 flex flex-col items-center">
                 <BreathworkVisualizerCanvas
                   mode={visualMode}
-                  phase={seg.phase}
+                  phase={effectiveVisualPhase}
                   phaseCount={phaseCount}
                   segmentProgress={snapshot.segmentProgress}
-                  totalElapsedMs={snapshot.totalElapsedMs}
-                  livingSoulMeta={lsMeta}
+                  totalElapsedMs={
+                    snapshot.totalElapsedMs + lingeringOvertimeSeconds * 1000
+                  }
+                  livingSoulMeta={isLingering ? undefined : lsMeta}
                   phaseDurationsSec={cycleDurationsSec}
                   isPaused={status === 'paused'}
-                  onTogglePlayPause={status === 'running' ? onPause : onResume}
+                  onTogglePlayPause={
+                    status === 'running' || isLingering ? onPause : onResume
+                  }
                   size={312}
                 />
 
@@ -730,7 +882,9 @@ export function ActiveSessionModal({
                   className="tabular-clock mt-2 text-xs font-medium tracking-wide"
                   style={{ color: 'var(--ios-label-tertiary)' }}
                 >
-                  {formatClock(remainingSeconds)}
+                  {isLingering
+                    ? `+${formatClock(lingeringOvertimeSeconds)} · Press Stop when ready for Journal`
+                    : formatClock(remainingSeconds)}
                 </div>
               </div>
             ) : (
@@ -738,8 +892,8 @@ export function ActiveSessionModal({
               <>
                 <div className="relative mt-2 flex h-72 w-72 items-center justify-center">
                   <CountdownRingCanvas
-                    progress={snapshot.segmentProgress}
-                    phase={seg.phase}
+                    progress={isLingering ? 0 : snapshot.segmentProgress}
+                    phase={effectiveVisualPhase}
                   />
 
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -747,42 +901,50 @@ export function ActiveSessionModal({
                       id="active-countdown-clock"
                       className="tabular-clock text-5xl font-semibold tracking-tight"
                     >
-                      {formatClock(remainingSeconds)}
+                      {isLingering
+                        ? `+${formatClock(lingeringOvertimeSeconds)}`
+                        : formatClock(remainingSeconds)}
                     </div>
                     <div
-                      className="mt-1.5 text-xs font-medium"
+                      className="mt-1.5 px-6 text-xs font-medium"
                       style={{ color: 'var(--ios-label-secondary)' }}
                     >
-                      {status === 'paused' ? 'Paused' : 'In Stillness'}
+                      {status === 'paused'
+                        ? 'Paused'
+                        : isLingering
+                          ? 'Press Stop to open Journal'
+                          : 'In Stillness'}
                     </div>
 
                     {/* Multi-Phase Step Indicator Dots (Phases 1..4) */}
-                    {cyclePhases.length >= 2 && seg.cycle !== null && (
-                      <div
-                        aria-label="Current phase in cycle"
-                        className="mt-2.5 flex items-center gap-1.5"
-                      >
-                        {cyclePhases.map((cp) => {
-                          const isCurrent = cp.kind === seg.phase
-                          const cpPal = getPhasePalette(cp.kind)
-                          const dotColor = isDark
-                            ? cpPal.strokeDark
-                            : cpPal.strokeLight
-                          return (
-                            <span
-                              key={cp.kind}
-                              className="h-1.5 rounded-full transition-all"
-                              style={{
-                                width: isCurrent ? '16px' : '6px',
-                                backgroundColor: isCurrent
-                                  ? dotColor
-                                  : 'var(--ios-fill)',
-                              }}
-                            />
-                          )
-                        })}
-                      </div>
-                    )}
+                    {!isLingering &&
+                      cyclePhases.length >= 2 &&
+                      seg.cycle !== null && (
+                        <div
+                          aria-label="Current phase in cycle"
+                          className="mt-2.5 flex items-center gap-1.5"
+                        >
+                          {cyclePhases.map((cp) => {
+                            const isCurrent = cp.kind === seg.phase
+                            const cpPal = getPhasePalette(cp.kind)
+                            const dotColor = isDark
+                              ? cpPal.strokeDark
+                              : cpPal.strokeLight
+                            return (
+                              <span
+                                key={cp.kind}
+                                className="h-1.5 rounded-full transition-all"
+                                style={{
+                                  width: isCurrent ? '16px' : '6px',
+                                  backgroundColor: isCurrent
+                                    ? dotColor
+                                    : 'var(--ios-fill)',
+                                }}
+                              />
+                            )
+                          })}
+                        </div>
+                      )}
                   </div>
                 </div>
 
@@ -794,9 +956,15 @@ export function ActiveSessionModal({
                     color: 'var(--ios-label-secondary)',
                   }}
                 >
-                  {snapshot.nextSegment
-                    ? `Up Next: ${snapshot.nextSegment.label} (${formatClock(snapshot.nextSegment.durationSeconds)})`
-                    : 'Final stage — Ending Bell at 00:00'}
+                  {isLingering
+                    ? musicActive
+                      ? 'Soundscape playing continuously — press Stop below to end & journal'
+                      : 'Session complete — press Stop below to open Mindful Log'
+                    : isContinuousActive && snapshot.nextSegment
+                      ? `Up Next: ${snapshot.nextSegment.label} (${formatClock(snapshot.nextSegment.durationSeconds)}) · ∞`
+                      : snapshot.nextSegment
+                        ? `Up Next: ${snapshot.nextSegment.label} (${formatClock(snapshot.nextSegment.durationSeconds)})`
+                        : 'Final stage — Ending Bell at 00:00'}
                 </div>
               </>
             )}
@@ -809,16 +977,21 @@ export function ActiveSessionModal({
             <button
               id="end-session-btn"
               type="button"
-              onClick={() => onFinish(true)}
-              className="ios-press flex h-14 w-14 items-center justify-center rounded-full"
-              style={{ backgroundColor: 'var(--ios-fill)' }}
-              aria-label="End session"
-              title="End session"
+              onClick={onStopSession}
+              className="ios-press flex h-14 w-14 items-center justify-center rounded-full transition-colors"
+              style={{
+                backgroundColor: isLingering
+                  ? 'var(--ios-danger)'
+                  : 'var(--ios-fill)',
+                color: isLingering ? '#ffffff' : 'var(--ios-label)',
+              }}
+              aria-label="Stop session and open journal"
+              title="Stop session & open Mindful Log"
             >
               <Square className="h-5 w-5 fill-current" />
             </button>
 
-            {status === 'running' ? (
+            {status === 'running' || isLingering ? (
               <button
                 id="pause-session-btn"
                 type="button"
@@ -846,7 +1019,8 @@ export function ActiveSessionModal({
               id="skip-phase-btn"
               type="button"
               onClick={onSkip}
-              className="ios-press flex h-14 w-14 items-center justify-center rounded-full"
+              disabled={isLingering}
+              className="ios-press flex h-14 w-14 items-center justify-center rounded-full disabled:opacity-30"
               style={{ backgroundColor: 'var(--ios-fill)' }}
               aria-label="Skip current phase"
               title="Skip current phase"

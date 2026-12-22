@@ -2,6 +2,7 @@ import { Activity, Music, Volume2 } from 'lucide-react'
 import {
   AMBIENT_MUSIC_CATALOG,
   ambientMusicEngine,
+  normalizeAmbientMusicId,
 } from '../engine/ambientMusic'
 import type {
   AmbientMusicId,
@@ -13,7 +14,7 @@ import { BREATH_VISUAL_CATALOG } from '../engine/breathVisuals'
 interface MindscapeSelectorCardProps {
   settings: AppSettings
   onUpdateSettings: (patch: Partial<AppSettings>) => void
-  /** If true, selecting music switches live playback instead of a 4.5s preview */
+  /** If true, selecting music switches live playback instead of a 5s preview */
   isLiveSession?: boolean
   darkGlass?: boolean
 }
@@ -24,11 +25,12 @@ export function MindscapeSelectorCard({
   isLiveSession = false,
   darkGlass = false,
 }: MindscapeSelectorCardProps) {
+  const safeMusicId = normalizeAmbientMusicId(settings.ambientMusic)
   const currentVisual =
     BREATH_VISUAL_CATALOG.find((v) => v.id === (settings.breathVisual ?? 'off')) ??
     BREATH_VISUAL_CATALOG[0]
   const currentMusic =
-    AMBIENT_MUSIC_CATALOG.find((m) => m.id === (settings.ambientMusic ?? 'off')) ??
+    AMBIENT_MUSIC_CATALOG.find((m) => m.id === safeMusicId) ??
     AMBIENT_MUSIC_CATALOG[0]
 
   const handleSelectVisual = (mode: BreathVisualMode) => {

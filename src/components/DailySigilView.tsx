@@ -712,24 +712,48 @@ export function DailySigilView({
               />
             )}
 
-            <div className="flex items-center justify-between gap-2 py-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 py-1.5">
               <span
                 className="text-xs font-semibold uppercase tracking-wider"
                 style={{ color: 'var(--ios-label-secondary)' }}
               >
                 Repeat ×
               </span>
-              <SigilNumericBox
-                id="sigil-repeat-count"
-                ariaLabel="Repeat cycles"
-                value={timerPreset.repeatCount}
-                min={1}
-                max={99}
-                prefix="×"
-                onCommit={(nextRepeat) =>
-                  patchTimer({ repeatCount: nextRepeat })
-                }
-              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  id="sigil-continuous-repeat-btn"
+                  type="button"
+                  onClick={() =>
+                    patchTimer({
+                      continuousRepeat: !timerPreset.continuousRepeat,
+                    })
+                  }
+                  className="ios-press rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors"
+                  style={{
+                    backgroundColor: timerPreset.continuousRepeat
+                      ? 'var(--ios-amber)'
+                      : 'var(--ios-fill-secondary)',
+                    color: timerPreset.continuousRepeat
+                      ? '#ffffff'
+                      : 'var(--ios-label-secondary)',
+                  }}
+                >
+                  ∞ Keep Going
+                </button>
+                {!timerPreset.continuousRepeat && (
+                  <SigilNumericBox
+                    id="sigil-repeat-count"
+                    ariaLabel="Repeat cycles"
+                    value={timerPreset.repeatCount}
+                    min={1}
+                    max={99}
+                    prefix="×"
+                    onCommit={(nextRepeat) =>
+                      patchTimer({ repeatCount: nextRepeat })
+                    }
+                  />
+                )}
+              </div>
             </div>
           </div>
 

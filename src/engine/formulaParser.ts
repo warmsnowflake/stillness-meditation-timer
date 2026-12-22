@@ -126,16 +126,21 @@ export function presetToCalculatorFormula(preset: MeditationPreset): string {
   }
 
   const formattedPhases = phaseDurs.map(formatCompactUnitDuration)
+  const repeatTag = preset.continuousRepeat
+    ? '∞'
+    : preset.repeatCount > 1
+      ? String(preset.repeatCount)
+      : null
   if (formattedPhases.length > 1) {
     const joined = formattedPhases.join(' + ')
-    parts.push(preset.repeatCount > 1 ? `(${joined})*${preset.repeatCount}` : `(${joined})`)
-  } else if (preset.repeatCount > 1) {
-    parts.push(`(${formattedPhases[0]})*${preset.repeatCount}`)
+    parts.push(repeatTag ? `(${joined})*${repeatTag}` : `(${joined})`)
+  } else if (repeatTag) {
+    parts.push(`(${formattedPhases[0]})*${repeatTag}`)
   } else {
     parts.push(formattedPhases[0])
   }
 
-  if (preset.coolDownSeconds > 0) {
+  if (preset.coolDownSeconds > 0 && !preset.continuousRepeat) {
     parts.push(formatCompactUnitDuration(preset.coolDownSeconds))
   }
 
