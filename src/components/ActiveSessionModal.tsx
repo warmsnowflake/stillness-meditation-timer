@@ -407,7 +407,7 @@ export function ActiveSessionModal({
               <MindscapeSelectorCard
                 settings={settings}
                 onUpdateSettings={onUpdateSettings}
-                isLiveSession
+                isLiveSession={status === 'running' || isLingering}
                 darkGlass
               />
             </div>
@@ -564,7 +564,10 @@ export function ActiveSessionModal({
               <button
                 id="end-session-btn"
                 type="button"
-                onClick={onStopSession}
+                onClick={() => {
+                  setShowLiveMindscape(false)
+                  onStopSession()
+                }}
                 className="ios-press flex h-8 w-8 items-center justify-center rounded-full text-white"
                 style={{
                   backgroundColor: isLingering
@@ -688,7 +691,7 @@ export function ActiveSessionModal({
               <MindscapeSelectorCard
                 settings={settings}
                 onUpdateSettings={onUpdateSettings}
-                isLiveSession
+                isLiveSession={status === 'running' || isLingering}
               />
             </div>
           )}
@@ -977,7 +980,10 @@ export function ActiveSessionModal({
             <button
               id="end-session-btn"
               type="button"
-              onClick={onStopSession}
+              onClick={() => {
+                setShowLiveMindscape(false)
+                onStopSession()
+              }}
               className="ios-press flex h-14 w-14 items-center justify-center rounded-full transition-colors"
               style={{
                 backgroundColor: isLingering

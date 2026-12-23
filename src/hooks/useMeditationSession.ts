@@ -102,7 +102,9 @@ export function useMeditationSession({
         settings.ambientMusic ?? 'off',
         settings.musicVolume ?? 0.45,
       )
-    } else if (status === 'completed' || status === 'idle') {
+    } else if (status === 'paused') {
+      ambientMusicEngine.pause()
+    } else {
       ambientMusicEngine.stop()
     }
   }, [status, settings.ambientMusic, settings.musicVolume])

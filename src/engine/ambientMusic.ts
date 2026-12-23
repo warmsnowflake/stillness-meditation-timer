@@ -374,9 +374,14 @@ function startRealtimeWebAudioNatureGraph(
     return src
   }
 
+  const graphMaster = ctx.createGain()
+  graphMaster.gain.value = 1
+  graphMaster.connect(destination)
+
   const nodesToStop: Array<AudioScheduledSourceNode> = []
-  const nodesToDisconnect: AudioNode[] = []
+  const nodesToDisconnect: AudioNode[] = [graphMaster]
   let intervalTimer: number | null = null
+  let stopped = false
 
   if (trackId === 'ocean-waves') {
     // 1. Deep distant ocean undertow (never drops out between waves)
@@ -388,7 +393,7 @@ function startRealtimeWebAudioNatureGraph(
     deepGain.gain.value = 0.42
     deepSrc.connect(deepFilter)
     deepFilter.connect(deepGain)
-    deepGain.connect(destination)
+    deepGain.connect(graphMaster)
 
     // 2. Primary & Secondary rolling coastal surf waves (irrational periods -> never repeats)
     const surfSrcA = makeLoopingNoise(1.0)
@@ -414,7 +419,7 @@ function startRealtimeWebAudioNatureGraph(
 
     surfSrcA.connect(surfFilterA)
     surfFilterA.connect(surfGainA)
-    surfGainA.connect(destination)
+    surfGainA.connect(graphMaster)
 
     // Secondary cross-swell (~16.9s period)
     const surfSrcB = makeLoopingNoise(1.07)
@@ -436,7 +441,7 @@ function startRealtimeWebAudioNatureGraph(
 
     surfSrcB.connect(surfFilterB)
     surfFilterB.connect(surfGainB)
-    surfGainB.connect(destination)
+    surfGainB.connect(graphMaster)
 
     nodesToStop.push(deepSrc, surfSrcA, surfSrcB, lfoWave1, lfoWave2)
     nodesToDisconnect.push(deepGain, surfGainA, surfGainB)
@@ -464,12 +469,12 @@ function startRealtimeWebAudioNatureGraph(
     rainSrc.connect(hp)
     hp.connect(lp)
     lp.connect(rainGain)
-    rainGain.connect(destination)
+    rainGain.connect(graphMaster)
 
     // Schedule delicate soft raindrops every 250ms ahead in hardware AudioContext time
     if (typeof window !== 'undefined') {
       intervalTimer = window.setInterval(() => {
-        if (ctx.state !== 'running') return
+        if (stopped || ctx.state !== 'running') return
         const now = ctx.currentTime
         const drops = 1 + Math.floor(Math.random() * 2)
         for (let d = 0; d < drops; d += 1) {
@@ -483,7 +488,7 @@ function startRealtimeWebAudioNatureGraph(
           g.gain.linearRampToValueAtTime(peak, t0 + 0.004)
           g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.038)
           osc.connect(g)
-          g.connect(destination)
+          g.connect(graphMaster)
           osc.start(t0)
           osc.stop(t0 + 0.042)
         }
@@ -506,7 +511,7 @@ function startRealtimeWebAudioNatureGraph(
     bedSrc.connect(bedHp)
     bedHp.connect(bedLp)
     bedLp.connect(bedGain)
-    bedGain.connect(destination)
+    bedGain.connect(graphMaster)
     nodesToStop.push(bedSrc)
     nodesToDisconnect.push(bedGain)
 
@@ -535,7 +540,7 @@ function startRealtimeWebAudioNatureGraph(
 
       eSrc.connect(bp)
       bp.connect(eg)
-      eg.connect(destination)
+      eg.connect(graphMaster)
       nodesToStop.push(eSrc, lfo)
       nodesToDisconnect.push(eg)
     }
@@ -543,7 +548,7 @@ function startRealtimeWebAudioNatureGraph(
     // Gentle upward-chirping Minnaert stream bubbles
     if (typeof window !== 'undefined') {
       intervalTimer = window.setInterval(() => {
-        if (ctx.state !== 'running') return
+        if (stopped || ctx.state !== 'running') return
         if (Math.random() > 0.68) return
         const t0 = ctx.currentTime + Math.random() * 0.22
         const osc = ctx.createOscillator()
@@ -557,7 +562,7 @@ function startRealtimeWebAudioNatureGraph(
         g.gain.linearRampToValueAtTime(peak, t0 + 0.006)
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05)
         osc.connect(g)
-        g.connect(destination)
+        g.connect(graphMaster)
         osc.start(t0)
         osc.stop(t0 + 0.055)
       }, 220)
@@ -566,8 +571,18 @@ function startRealtimeWebAudioNatureGraph(
 
   return {
     stop: () => {
+      stopped = true
       if (intervalTimer !== null && typeof window !== 'undefined') {
         window.clearInterval(intervalTimer)
+        intervalTimer = null
+      }
+      try {
+        const now = ctx.currentTime
+        graphMaster.gain.cancelScheduledValues(now)
+        graphMaster.gain.setValueAtTime(0, now)
+        graphMaster.disconnect()
+      } catch {
+        // Ignore
       }
       for (const s of nodesToStop) {
         try {
@@ -727,6 +742,7 @@ class AmbientMusicPlayer {
   private currentTrack: AmbientMusicId = 'off'
   private currentVolume = 0.45
   private isPlaying = false
+  private playbackGen = 0
   private previewTimer: number | null = null
   private visibilityBound = false
   private fallbackBlessed = false
@@ -737,6 +753,18 @@ class AmbientMusicPlayer {
     if (nav.audioSession) {
       try {
         nav.audioSession.type = 'playback'
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  private releaseIOSPlaybackPriority(): void {
+    if (typeof navigator === 'undefined') return
+    const nav = navigator as NavigatorWithAudioSession
+    if (nav.audioSession) {
+      try {
+        nav.audioSession.type = 'auto'
       } catch {
         // Ignore
       }
@@ -755,7 +783,7 @@ class AmbientMusicPlayer {
       try {
         this.ctx = new Ctor()
         this.gainNode = this.ctx.createGain()
-        this.gainNode.gain.value = this.currentVolume
+        this.gainNode.gain.value = 0
         this.gainNode.connect(this.ctx.destination)
       } catch {
         return null
@@ -811,7 +839,7 @@ class AmbientMusicPlayer {
           const url = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }))
           this.longTrackUrlCache.set(builtId, url)
 
-          // If screen is already locked on this track, upgrade <audio> to the 30-min WAV
+          // Only upgrade <audio> if actively playing this track while screen is hidden
           if (
             this.isPlaying &&
             this.currentTrack === builtId &&
@@ -819,9 +847,15 @@ class AmbientMusicPlayer {
             document.visibilityState === 'hidden' &&
             this.fallbackAudioEl
           ) {
+            const gen = this.playbackGen
             this.fallbackAudioEl.src = url
             this.fallbackAudioEl.loop = true
-            void this.fallbackAudioEl.play().catch(() => {})
+            this.fallbackAudioEl.muted = false
+            void this.fallbackAudioEl.play().then(() => {
+              if (gen !== this.playbackGen || !this.isPlaying) {
+                this.hardStopFallbackEl()
+              }
+            }).catch(() => {})
           }
         }
       }
@@ -850,7 +884,10 @@ class AmbientMusicPlayer {
     if (!this.visibilityBound && typeof document !== 'undefined') {
       this.visibilityBound = true
       document.addEventListener('visibilitychange', () => {
-        if (!this.isPlaying || this.currentTrack === 'off') return
+        if (!this.isPlaying || this.currentTrack === 'off') {
+          this.pauseFallbackEl()
+          return
+        }
         if (document.visibilityState === 'hidden') {
           this.stopWebGraphOnly()
           this.startFallbackEl(this.currentTrack, this.currentVolume)
@@ -859,6 +896,11 @@ class AmbientMusicPlayer {
           this.startWebGraph(this.currentTrack, this.currentVolume)
         }
       })
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pagehide', () => {
+          this.stop()
+        })
+      }
     }
     return this.fallbackAudioEl
   }
@@ -867,29 +909,89 @@ class AmbientMusicPlayer {
     trackId: Exclude<AmbientMusicId, 'off'>,
     volume: number,
   ): void {
+    if (!this.isPlaying) return
     const el = this.ensureFallbackAudioEl()
     if (!el) return
+    const gen = this.playbackGen
     const nextUrl = this.getStarterOrLongUrl(trackId)
     if (el.src !== nextUrl) {
       el.src = nextUrl
     }
     el.loop = true
+    el.muted = false
     el.volume = Math.max(0.02, Math.min(1, volume))
-    if (el.paused) {
-      void el.play().catch(() => {})
+    void el
+      .play()
+      .then(() => {
+        if (gen !== this.playbackGen || !this.isPlaying) {
+          this.hardStopFallbackEl()
+        }
+      })
+      .catch(() => {})
+  }
+
+  /** Unconditionally mute & pause fallback <audio> even if a play() promise is still pending */
+  private pauseFallbackEl(): void {
+    if (this.fallbackAudioEl) {
+      try {
+        this.fallbackAudioEl.muted = true
+        this.fallbackAudioEl.pause()
+      } catch {
+        // Ignore
+      }
     }
   }
 
-  private pauseFallbackEl(): void {
-    if (this.fallbackAudioEl && !this.fallbackAudioEl.paused) {
-      this.fallbackAudioEl.pause()
+  /** Completely halt, mute, and unload fallback <audio> so zero audio can leak after Stop */
+  private hardStopFallbackEl(): void {
+    const stopOne = (el: HTMLAudioElement) => {
+      try {
+        el.muted = true
+        el.pause()
+        el.currentTime = 0
+        el.removeAttribute('src')
+        el.load()
+      } catch {
+        // Ignore in headless/jsdom environments
+      }
     }
+
+    if (this.fallbackAudioEl) {
+      stopOne(this.fallbackAudioEl)
+    }
+    if (typeof document !== 'undefined') {
+      const nodes = document.querySelectorAll<HTMLAudioElement>(
+        'audio#stillness-ambient-music-audio',
+      )
+      for (const node of nodes) {
+        if (node !== this.fallbackAudioEl) {
+          stopOne(node)
+        }
+      }
+    }
+    this.fallbackBlessed = false
   }
 
   private stopWebGraphOnly(): void {
     if (this.liveGraph) {
       this.liveGraph.stop()
       this.liveGraph = null
+    }
+  }
+
+  private muteAndSuspendWebAudio(): void {
+    this.stopWebGraphOnly()
+    if (this.ctx && this.gainNode) {
+      try {
+        const now = this.ctx.currentTime
+        this.gainNode.gain.cancelScheduledValues(now)
+        this.gainNode.gain.setValueAtTime(0, now)
+      } catch {
+        // Ignore
+      }
+    }
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {})
     }
   }
 
@@ -937,6 +1039,8 @@ class AmbientMusicPlayer {
       return
     }
 
+    this.playbackGen += 1
+    const gen = this.playbackGen
     this.currentTrack = trackId
     this.isPlaying = true
     this.setIOSPlaybackPriority()
@@ -963,14 +1067,27 @@ class AmbientMusicPlayer {
       void fallbackEl
         .play()
         .then(() => {
-          if (document.visibilityState !== 'hidden' && this.liveGraph) {
-            fallbackEl.pause()
-            fallbackEl.currentTime = 0
+          // If session was stopped/paused or generation moved on before play() resolved,
+          // hard-stop immediately and NEVER unmute!
+          if (gen !== this.playbackGen || !this.isPlaying) {
+            this.hardStopFallbackEl()
+            return
           }
-          fallbackEl.muted = false
+          if (
+            typeof document !== 'undefined' &&
+            document.visibilityState === 'hidden'
+          ) {
+            fallbackEl.muted = false
+            fallbackEl.volume = this.currentVolume
+            return
+          }
+          // Foreground Web Audio graph is active: keep fallback <audio> paused & muted
+          fallbackEl.muted = true
+          fallbackEl.pause()
+          fallbackEl.currentTime = 0
         })
         .catch(() => {
-          fallbackEl.muted = false
+          fallbackEl.muted = true
           this.fallbackBlessed = false
         })
     }
@@ -995,6 +1112,7 @@ class AmbientMusicPlayer {
 
   public setVolume(volume: number): void {
     this.currentVolume = Math.max(0.02, Math.min(1, volume))
+    if (!this.isPlaying) return
     if (this.ctx && this.gainNode) {
       const now = this.ctx.currentTime
       this.gainNode.gain.cancelScheduledValues(now)
@@ -1006,9 +1124,10 @@ class AmbientMusicPlayer {
   }
 
   public pause(): void {
+    this.playbackGen += 1
     this.clearPreviewTimer()
     this.isPlaying = false
-    this.stopWebGraphOnly()
+    this.muteAndSuspendWebAudio()
     this.pauseFallbackEl()
   }
 
@@ -1018,11 +1137,13 @@ class AmbientMusicPlayer {
   }
 
   public stop(): void {
+    this.playbackGen += 1
     this.clearPreviewTimer()
     this.isPlaying = false
     this.currentTrack = 'off'
-    this.stopWebGraphOnly()
-    this.pauseFallbackEl()
+    this.muteAndSuspendWebAudio()
+    this.hardStopFallbackEl()
+    this.releaseIOSPlaybackPriority()
   }
 }
 
