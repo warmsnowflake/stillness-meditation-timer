@@ -1,3 +1,4 @@
+import { normalizeAmbientMusicId } from '../engine/ambientMusic'
 import {
   buildUniformBellSettings,
   DEFAULT_BELL_SETTINGS,
@@ -295,6 +296,7 @@ export function loadPersistedState(
     settings: {
       ...DEFAULT_SETTINGS,
       ...(primaryParsed.settings ?? {}),
+      ambientMusic: normalizeAmbientMusicId(primaryParsed.settings?.ambientMusic),
     },
   }
 }

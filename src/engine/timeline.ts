@@ -73,12 +73,42 @@ export function getFinalActivePhaseBell(preset: MeditationPreset): BellCue {
   return phases[phases.length - 1].endBell
 }
 
-export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[] {
+export const DEFAULT_CONTINUOUS_HORIZON_SEC = 3600
+
+export interface BuildTimelineOptions {
+  continuousHorizonSeconds?: number
+}
+
+export function buildSessionTimeline(
+  preset: MeditationPreset,
+  options?: BuildTimelineOptions,
+): TimelineSegment[] {
   const segments: TimelineSegment[] = []
-  const repeats = Math.max(1, Math.min(99, Math.floor(preset.repeatCount || 1)))
+  const isContinuous = Boolean(preset.continuousRepeat)
+  const baseRepeats = Math.max(
+    1,
+    Math.min(99, Math.floor(preset.repeatCount || 1)),
+  )
   const prepDuration = Math.max(0, Math.floor(preset.prepSeconds || 0))
-  const coolDuration = Math.max(0, Math.floor(preset.coolDownSeconds || 0))
+  const coolDuration = isContinuous
+    ? 0
+    : Math.max(0, Math.floor(preset.coolDownSeconds || 0))
   const activePhases = resolveActiveCyclePhases(preset)
+  const singleCycleSec = Math.max(
+    1,
+    activePhases.reduce((acc, ph) => acc + ph.durationSeconds, 0),
+  )
+
+  const horizonSec = Math.max(
+    1800,
+    options?.continuousHorizonSeconds ?? DEFAULT_CONTINUOUS_HORIZON_SEC,
+  )
+  const effectiveRepeats = isContinuous
+    ? Math.min(
+        2400,
+        Math.max(baseRepeats * 2, 60, Math.ceil(horizonSec / singleCycleSec)),
+      )
+    : baseRepeats
 
   let cursorMs = 0
 
@@ -102,7 +132,8 @@ export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[
       startOffsetMs,
       endOffsetMs,
       cycle,
-      totalCycles: repeats,
+      totalCycles: baseRepeats,
+      isContinuous,
       onEnterBell,
       onCompleteBell,
     })
@@ -120,9 +151,9 @@ export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[
     )
   }
 
-  for (let cycle = 1; cycle <= repeats; cycle += 1) {
+  for (let cycle = 1; cycle <= effectiveRepeats; cycle += 1) {
     const isFirstCycle = cycle === 1
-    const isLastCycle = cycle === repeats
+    const isLastCycle = !isContinuous && cycle === effectiveRepeats
 
     for (let pIdx = 0; pIdx < activePhases.length; pIdx += 1) {
       const ph = activePhases[pIdx]
@@ -152,7 +183,7 @@ export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[
     }
   }
 
-  if (coolDuration > 0) {
+  if (coolDuration > 0 && !isContinuous) {
     const enterEndPhaseBell = activePhases[activePhases.length - 1].endBell
     pushSegment(
       'cooldown',
@@ -169,7 +200,11 @@ export function buildSessionTimeline(preset: MeditationPreset): TimelineSegment[
 }
 
 export function computeTotalSessionSeconds(preset: MeditationPreset): number {
-  const segments = buildSessionTimeline(preset)
+  const finitePreset: MeditationPreset = {
+    ...preset,
+    continuousRepeat: false,
+  }
+  const segments = buildSessionTimeline(finitePreset)
   return segments.reduce((sum, seg) => sum + seg.durationSeconds, 0)
 }
 

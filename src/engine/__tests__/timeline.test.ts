@@ -178,5 +178,31 @@ describe('Multi-Phase Timeline Engine (1 to 4 Phases)', () => {
     expect(snap.activeSegment.cycle).toBe(1)
     expect(snap.segmentRemainingMs).toBe(15_000)
   })
+
+  it('expands repeatable breathwork rounds past 10 continuously when continuousRepeat is enabled', () => {
+    const parsed = parseCalculatorFormula('(7s + 7s + 7s + 7s)*10')
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const continuousBox: MeditationPreset = {
+      ...applyFormulaWithDefaultBells(SAMPLE_DUAL_PRESET, parsed.value),
+      continuousRepeat: true,
+    }
+
+    expect(presetToCalculatorFormula(continuousBox)).toBe('(7s + 7s + 7s + 7s)*∞')
+    // Baseline planned duration stays 280s (10 rounds * 28s)
+    expect(computeTotalSessionSeconds(continuousBox)).toBe(280)
+
+    const segments = buildSessionTimeline(continuousBox)
+    const lastSeg = segments[segments.length - 1]
+    // Continues smoothly well beyond Round 10 out to >= 60 minutes (3,600,000 ms) without ending at Round 10!
+    expect(lastSeg.endOffsetMs).toBeGreaterThanOrEqual(3_600_000)
+    expect(lastSeg.isContinuous).toBe(true)
+    expect(lastSeg.onCompleteBell).toBeNull()
+
+    // At 281_000ms (1s after Round 10 finishes), practitioner is seamlessly in Round 11 Phase 1!
+    const snapRound11 = resolveTimelinePosition(segments, 281_000)
+    expect(snapRound11.activeSegment.cycle).toBe(11)
+    expect(snapRound11.activeSegment.phase).toBe('interval1')
+  })
 })
 

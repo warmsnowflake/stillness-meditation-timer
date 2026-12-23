@@ -330,6 +330,7 @@ class HighPriorityIOSBellEngine {
     preset: MeditationPreset,
     volume: number,
     callbacks: SessionMediaCallbacks,
+    initialOffsetSec = 0,
   ): void {
     if (typeof window === 'undefined') return
     this.setIOSPlaybackPriority()
@@ -350,7 +351,7 @@ class HighPriorityIOSBellEngine {
       }
     }
 
-    // Choose sample rate to keep full harmonic clarity (< 2.7 kHz) and compact RAM (< 55 MB)
+    // Choose sample rate to keep full harmonic clarity (< 2.7 kHz) and compact RAM (< 60 MB)
     const sampleRate =
       maxAudioSec <= 1200 ? 16000 : maxAudioSec <= 2700 ? 11025 : 8000
     const totalSamples = Math.ceil(maxAudioSec * sampleRate)
@@ -373,8 +374,11 @@ class HighPriorityIOSBellEngine {
       }
     }
 
-    // Mix every scheduled chime strike at its exact sample timestamp
+    // Only bake strikes at or after initialOffsetSec when hot-swapping mid-session
+    // (or all strikes when initialOffsetSec === 0)
+    const minStrikeSec = initialOffsetSec > 0.15 ? initialOffsetSec + 0.02 : 0
     for (const st of strikes) {
+      if (st.timeSec < minStrikeSec) continue
       const instPcm = this.getInstrumentPcm(st.sound, sampleRate)
       const startIdx = Math.max(0, Math.floor(st.timeSec * sampleRate))
       const endIdx = Math.min(totalSamples, startIdx + instPcm.length)
@@ -391,15 +395,22 @@ class HighPriorityIOSBellEngine {
       new Blob([buffer], { type: 'audio/wav' }),
     )
 
+    const clampedStart = Math.max(0, Math.min(initialOffsetSec, maxAudioSec - 0.5))
     audioEl.pause()
     audioEl.src = this.sessionBlobUrl
     audioEl.volume = Math.max(0.05, Math.min(1, volume))
-    audioEl.currentTime = 0
+    audioEl.currentTime = clampedStart
     void audioEl.play().catch(() => {
       // Fallback if autoplay blocked
     })
 
-    this.configureMediaSession(preset.name, 'Phase 1', sessionDurationSec, 0, 'playing')
+    this.configureMediaSession(
+      preset.name,
+      'Phase 1',
+      sessionDurationSec,
+      clampedStart,
+      'playing',
+    )
   }
 
   public setSessionVolume(volume: number): void {

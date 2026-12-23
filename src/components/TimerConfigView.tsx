@@ -713,6 +713,47 @@ export function TimerConfigView({
                 </div>
               </div>
 
+              {/* Continuous Open-Ended Rounds Toggle */}
+              <div className="ios-row-divider flex items-center justify-between px-4 py-3.5">
+                <div className="pr-3">
+                  <div className="text-sm font-medium">
+                    Continuous Rounds (∞ Until Stop)
+                  </div>
+                  <div
+                    className="text-xs"
+                    style={{ color: 'var(--ios-label-secondary)' }}
+                  >
+                    Keep repeating phases as long as you feel good without restarting
+                  </div>
+                </div>
+                <button
+                  id="toggle-continuous-repeat"
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(preset.continuousRepeat)}
+                  onClick={() =>
+                    onUpdatePreset((p) => ({
+                      ...p,
+                      continuousRepeat: !p.continuousRepeat,
+                    }))
+                  }
+                  className="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors"
+                  style={{
+                    backgroundColor: preset.continuousRepeat
+                      ? 'var(--ios-amber)'
+                      : 'var(--ios-fill)',
+                  }}
+                >
+                  <span
+                    className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+                      preset.continuousRepeat
+                        ? 'translate-x-5.5'
+                        : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+
               {/* Smart Final Bell Toggle */}
               <div className="flex items-center justify-between px-4 py-3.5">
                 <div className="pr-3">

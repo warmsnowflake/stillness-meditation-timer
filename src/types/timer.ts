@@ -42,6 +42,8 @@ export interface MeditationPreset {
   interval4Bell?: BellCue
   /** Number of cycle repetitions (1 to 99) */
   repeatCount: number
+  /** When true, the repeatable cycle phase continues indefinitely until manually stopped */
+  continuousRepeat?: boolean
   /** Final closing bell when all cycles finish */
   endBell: BellCue
   /** Optional closing End Phase duration before Ending Bell */
@@ -68,6 +70,8 @@ export interface TimelineSegment {
   /** 1-based cycle index for interval1..interval4, null for prep/cooldown */
   cycle: number | null
   totalCycles: number
+  /** True when repeating cycles run open-ended until manual Stop */
+  isContinuous?: boolean
   /** Bell rung at the exact start of this segment */
   onEnterBell: BellCue | null
   /** Bell rung when this segment finishes */
@@ -119,10 +123,9 @@ export type BreathVisualMode =
 
 export type AmbientMusicId =
   | 'off'
-  | 'heart-opening'
-  | 'vagal-calm'
-  | 'earth-drone'
-  | 'singing-bowls'
+  | 'ocean-waves'
+  | 'gentle-rain'
+  | 'water-flowing'
 
 export interface AppSettings {
   volume: number
