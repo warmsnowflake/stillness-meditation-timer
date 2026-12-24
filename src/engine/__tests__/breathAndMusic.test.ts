@@ -36,20 +36,22 @@ describe('Organic Breathwork Kinematics & 30-Minute Continuous Nature Soundscape
     expect(p4Mid.cycleProgress).toBeCloseTo(0.875, 3)
   })
 
-  it('exposes Ocean Waves, Gentle Rain, and Water Flowing with a 30-minute (1800s) unbroken duration target', () => {
+  it('exposes Ocean Waves, Gentle Rain, Water Flowing, and 432 Hz Drone with a 30-minute (1800s) unbroken duration target', () => {
     expect(CONTINUOUS_TRACK_SECONDS).toBe(1800)
     expect(AMBIENT_MUSIC_CATALOG.map((m) => m.id)).toEqual([
       'off',
       'ocean-waves',
       'gentle-rain',
       'water-flowing',
+      'earth-drone',
     ])
-    // Old removed synth IDs normalize safely to 'off'
+    // Old removed synth IDs normalize safely to 'off', while 'earth-drone' (432 Hz) is active
     expect(normalizeAmbientMusicId('heart-opening')).toBe('off')
     expect(normalizeAmbientMusicId('ocean-waves')).toBe('ocean-waves')
+    expect(normalizeAmbientMusicId('earth-drone')).toBe('earth-drone')
   })
 
-  it('synthesizes continuous unbroken PCM for Ocean Waves, Gentle Rain, and Water Flowing without dropouts or clipping', () => {
+  it('synthesizes continuous unbroken PCM for Ocean Waves, Gentle Rain, Water Flowing, and 432 Hz Drone without dropouts or clipping', () => {
     const sampleRate = 12000
     const durationSec = 24
 
@@ -57,6 +59,7 @@ describe('Organic Breathwork Kinematics & 30-Minute Continuous Nature Soundscape
       'ocean-waves',
       'gentle-rain',
       'water-flowing',
+      'earth-drone',
     ] as const) {
       const pcm = synthesizeNatureSoundscapePcm(trackId, sampleRate, durationSec)
       expect(pcm.length).toBe(sampleRate * durationSec)

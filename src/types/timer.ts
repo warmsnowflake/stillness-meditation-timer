@@ -126,6 +126,7 @@ export type AmbientMusicId =
   | 'ocean-waves'
   | 'gentle-rain'
   | 'water-flowing'
+  | 'earth-drone'
 
 export interface AppSettings {
   volume: number

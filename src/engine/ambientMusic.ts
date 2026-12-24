@@ -38,6 +38,12 @@ export const AMBIENT_MUSIC_CATALOG: AmbientMusicOption[] = [
     shortLabel: 'Water Flowing',
     subtitle: 'Tranquil mountain stream & clear brook flowing over smooth stones (30m+ continuous)',
   },
+  {
+    id: 'earth-drone',
+    label: 'Sacred Tanpura · 432 Hz',
+    shortLabel: '432 Hz Drone',
+    subtitle: 'Steady grounding 432 Hz fifths for deep meditation & sigil focus (30m+ continuous)',
+  },
 ]
 
 const VALID_AMBIENT_IDS = new Set<AmbientMusicId>([
@@ -45,6 +51,7 @@ const VALID_AMBIENT_IDS = new Set<AmbientMusicId>([
   'ocean-waves',
   'gentle-rain',
   'water-flowing',
+  'earth-drone',
 ])
 
 export function normalizeAmbientMusicId(raw: unknown): AmbientMusicId {
@@ -138,6 +145,51 @@ export function synthesizeNatureSoundscapePcm(
 ): Int16Array {
   const totalSamples = Math.floor(sampleRate * durationSeconds)
   const pcm = new Int16Array(totalSamples)
+
+  if (trackId === 'earth-drone') {
+    // 432 Hz reference C-G-C-E continuous tanpura harmonic drone (quantized for 0-seam wrap)
+    const voices = [
+      { freq: 64.22, amp: 0.36, shimDepth: 0.0, shimHz: 0.03, phase: 0.0 }, // C2 (A=432Hz)
+      { freq: 96.22, amp: 0.33, shimDepth: 0.0, shimHz: 0.05, phase: 1.37 }, // G2
+      { freq: 128.43, amp: 0.3, shimDepth: 0.05, shimHz: 0.083, phase: 3.01 }, // C3
+      { freq: 192.43, amp: 0.22, shimDepth: 0.07, shimHz: 0.117, phase: 4.66 }, // G3
+      { freq: 256.87, amp: 0.14, shimDepth: 0.08, shimHz: 0.183, phase: 5.89 }, // C4
+      { freq: 323.63, amp: 0.08, shimDepth: 0.08, shimHz: 0.217, phase: 2.19 }, // E4
+    ]
+    const safeDur = Math.max(1, durationSeconds)
+    const raw = new Float32Array(totalSamples)
+
+    for (const v of voices) {
+      const fQ = Math.max(1, Math.round(v.freq * safeDur)) / safeDur
+      const w = (2 * Math.PI * fQ) / sampleRate
+      const fS = Math.max(1, Math.round(v.shimHz * safeDur)) / safeDur
+      const wShim = (2 * Math.PI * fS) / sampleRate
+      let ph = v.phase
+      let sPh = v.phase * 0.71
+      for (let i = 0; i < totalSamples; i += 1) {
+        const mod =
+          v.shimDepth > 0
+            ? 1 - v.shimDepth * 0.5 + v.shimDepth * 0.5 * Math.sin(sPh)
+            : 1.0
+        raw[i] += Math.sin(ph) * v.amp * mod
+        ph += w
+        sPh += wShim
+      }
+    }
+
+    let peak = 0.001
+    for (let i = 0; i < totalSamples; i += 1) {
+      const a = Math.abs(raw[i])
+      if (a > peak) peak = a
+    }
+    const scale = (0.53 / peak) * 32767
+    for (let i = 0; i < totalSamples; i += 1) {
+      const s = Math.round(raw[i] * scale)
+      pcm[i] = s > 32767 ? 32767 : s < -32767 ? -32767 : s
+    }
+    return pcm
+  }
+
   const pinkA = buildCrossfadedPinkTable(262144, 0x243f6a88)
   const pinkB = buildCrossfadedPinkTable(131072, 0x85a308d3)
   const maskA = pinkA.length - 1
@@ -497,6 +549,44 @@ function startRealtimeWebAudioNatureGraph(
 
     nodesToStop.push(rainSrc, breezeLfo)
     nodesToDisconnect.push(rainGain)
+  } else if (trackId === 'earth-drone') {
+    // 'earth-drone': Sacred Tanpura · 432 Hz continuous C-G-C-E harmonic drone
+    const voices = [
+      { freq: 64.22, amp: 0.145, shimDepth: 0.0, shimHz: 0.03 }, // C2 (A=432Hz)
+      { freq: 96.22, amp: 0.132, shimDepth: 0.0, shimHz: 0.05 }, // G2
+      { freq: 128.43, amp: 0.12, shimDepth: 0.012, shimHz: 0.083 }, // C3
+      { freq: 192.43, amp: 0.088, shimDepth: 0.014, shimHz: 0.117 }, // G3
+      { freq: 256.87, amp: 0.056, shimDepth: 0.012, shimHz: 0.183 }, // C4
+      { freq: 323.63, amp: 0.032, shimDepth: 0.01, shimHz: 0.217 }, // E4
+    ]
+
+    for (const v of voices) {
+      const osc = ctx.createOscillator()
+      osc.type = 'sine'
+      osc.frequency.value = v.freq
+
+      const vGain = ctx.createGain()
+      vGain.gain.value = v.amp
+
+      if (v.shimDepth > 0) {
+        const lfo = ctx.createOscillator()
+        lfo.type = 'sine'
+        lfo.frequency.value = v.shimHz
+        const lfoGain = ctx.createGain()
+        lfoGain.gain.value = v.shimDepth
+        lfo.connect(lfoGain)
+        lfoGain.connect(vGain.gain)
+        lfo.start(0)
+        nodesToStop.push(lfo)
+        nodesToDisconnect.push(lfoGain)
+      }
+
+      osc.connect(vGain)
+      vGain.connect(graphMaster)
+      osc.start(0)
+      nodesToStop.push(osc)
+      nodesToDisconnect.push(vGain)
+    }
   } else {
     // 'water-flowing': Clear stream bed + 3 babbling eddy bandpass formants + upward water bubbles
     const bedSrc = makeLoopingNoise(0.96)
@@ -622,6 +712,60 @@ self.onmessage = function(e) {
   view.setUint16(32, 2, true); view.setUint16(34, 16, true);
   writeAscii(36, 'data'); view.setUint32(40, dataBytes, true);
   const pcm = new Int16Array(buffer, 44, totalSamples);
+  const invSr = 1 / sampleRate;
+
+  if (trackId === 'earth-drone') {
+    const specs = [
+      [64.22, 0.36, 0.0, 0.03, 0.0],
+      [96.22, 0.33, 0.0, 0.05, 1.37],
+      [128.43, 0.30, 0.05, 0.083, 3.01],
+      [192.43, 0.22, 0.07, 0.117, 4.66],
+      [256.87, 0.14, 0.08, 0.183, 5.89],
+      [323.63, 0.08, 0.08, 0.217, 2.19]
+    ];
+    const safeDur = Math.max(1, durationSeconds);
+    const nV = specs.length;
+    const cRe = new Float64Array(nV), cIm = new Float64Array(nV);
+    const dRe = new Float64Array(nV), dIm = new Float64Array(nV);
+    const amp = new Float64Array(nV), sDep = new Float64Array(nV);
+    const sW = new Float64Array(nV), sPh = new Float64Array(nV), modCur = new Float64Array(nV);
+    for (let k = 0; k < nV; k++) {
+      const fQ = Math.max(1, Math.round(specs[k][0] * safeDur)) / safeDur;
+      const w = 6.283185307179586 * fQ / sampleRate;
+      cRe[k] = Math.cos(specs[k][4]); cIm[k] = Math.sin(specs[k][4]);
+      dRe[k] = Math.cos(w); dIm[k] = Math.sin(w);
+      amp[k] = specs[k][1]; sDep[k] = specs[k][2];
+      sW[k] = 6.283185307179586 * (Math.max(1, Math.round(specs[k][3] * safeDur)) / safeDur);
+      sPh[k] = specs[k][4] * 0.71;
+      modCur[k] = 1.0;
+    }
+    const scale = 12400;
+    for (let i = 0; i < totalSamples; i++) {
+      if ((i & 63) === 0) {
+        const t = i * invSr;
+        for (let k = 0; k < nV; k++) {
+          modCur[k] = sDep[k] > 0 ? 1 - sDep[k] * 0.5 + sDep[k] * 0.5 * Math.sin(sW[k] * t + sPh[k]) : 1.0;
+        }
+        if ((i & 16383) === 0) {
+          for (let k = 0; k < nV; k++) {
+            const mag = 1 / Math.hypot(cRe[k], cIm[k]);
+            cRe[k] *= mag; cIm[k] *= mag;
+          }
+        }
+      }
+      let sum = 0;
+      for (let k = 0; k < nV; k++) {
+        sum += cIm[k] * amp[k] * modCur[k];
+        const nr = cRe[k] * dRe[k] - cIm[k] * dIm[k];
+        cIm[k] = cRe[k] * dIm[k] + cIm[k] * dRe[k];
+        cRe[k] = nr;
+      }
+      const v = sum * scale;
+      pcm[i] = v > 32767 ? 32767 : v < -32767 ? -32767 : v | 0;
+    }
+    self.postMessage({ trackId, buffer }, [buffer]);
+    return;
+  }
 
   const makePink = (len, seedInit) => {
     const raw = new Float32Array(len + 8192);
@@ -646,7 +790,7 @@ self.onmessage = function(e) {
 
   const pinkA = makePink(262144, 0x243f6a88);
   const pinkB = makePink(131072, 0x85a308d3);
-  const maskA = 262143, maskB = 131071, invSr = 1 / sampleRate;
+  const maskA = 262143, maskB = 131071;
 
   if (trackId === 'ocean-waves') {
     let undertowLp = 0, surfLp1 = 0, surfLp2 = 0, foamPrev = 0;
