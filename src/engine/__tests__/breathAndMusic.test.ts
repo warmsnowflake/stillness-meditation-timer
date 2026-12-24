@@ -4,11 +4,12 @@ import {
   ambientMusicEngine,
   CONTINUOUS_TRACK_SECONDS,
   normalizeAmbientMusicId,
+  REAL_RECORDING_URLS,
   synthesizeNatureSoundscapePcm,
 } from '../ambientMusic'
 import { computeBreathKinematics } from '../breathVisuals'
 
-describe('Organic Breathwork Kinematics & 30-Minute Continuous Nature Soundscapes', () => {
+describe('Organic Breathwork Kinematics, Real Acoustic Recordings & Soundscapes', () => {
   it('maps 4-phase meditations into INHALE..., HOLD, EXHALE..., HOLD with continuous 0->1 cycleProgress', () => {
     const p1Start = computeBreathKinematics('interval1', 4, 0, 0)
     const p1End = computeBreathKinematics('interval1', 4, 1, 7000)
@@ -36,28 +37,37 @@ describe('Organic Breathwork Kinematics & 30-Minute Continuous Nature Soundscape
     expect(p4Mid.cycleProgress).toBeCloseTo(0.875, 3)
   })
 
-  it('exposes Ocean Waves, Gentle Rain, Water Flowing, and 432 Hz Drone with a 30-minute (1800s) unbroken duration target', () => {
+  it('ships real non-AI recordings for Light Rain, Handpan, and Bansuri alongside 432 Hz Drone, Ocean Waves, and Water Flowing', () => {
     expect(CONTINUOUS_TRACK_SECONDS).toBe(1800)
     expect(AMBIENT_MUSIC_CATALOG.map((m) => m.id)).toEqual([
       'off',
-      'ocean-waves',
       'gentle-rain',
-      'water-flowing',
+      'handpan',
+      'bansuri',
       'earth-drone',
+      'ocean-waves',
+      'water-flowing',
     ])
-    // Old removed synth IDs normalize safely to 'off', while 'earth-drone' (432 Hz) is active
+
+    expect(REAL_RECORDING_URLS).toEqual({
+      'gentle-rain': './audio/light-rain.mp3',
+      handpan: './audio/handpan.mp3',
+      bansuri: './audio/bansuri.mp3',
+    })
+
     expect(normalizeAmbientMusicId('heart-opening')).toBe('off')
-    expect(normalizeAmbientMusicId('ocean-waves')).toBe('ocean-waves')
+    expect(normalizeAmbientMusicId('light-rain')).toBe('gentle-rain')
+    expect(normalizeAmbientMusicId('handpan')).toBe('handpan')
+    expect(normalizeAmbientMusicId('bansuri')).toBe('bansuri')
     expect(normalizeAmbientMusicId('earth-drone')).toBe('earth-drone')
   })
 
-  it('synthesizes continuous unbroken PCM for Ocean Waves, Gentle Rain, Water Flowing, and 432 Hz Drone without dropouts or clipping', () => {
+  it('synthesizes continuous unbroken PCM for Ocean Waves, Water Flowing, and 432 Hz Drone without dropouts or clipping', () => {
     const sampleRate = 12000
     const durationSec = 24
 
     for (const trackId of [
       'ocean-waves',
-      'gentle-rain',
       'water-flowing',
       'earth-drone',
     ] as const) {
@@ -71,7 +81,6 @@ describe('Organic Breathwork Kinematics & 30-Minute Continuous Nature Soundscape
       expect(peak).toBeGreaterThan(2500)
       expect(peak).toBeLessThanOrEqual(32767)
 
-      // Check active middle 20s (excluding 1.2s edge fades): every 1s window has continuous acoustic presence (zero silence gaps!)
       for (let sec = 2; sec < durationSec - 2; sec += 1) {
         let sumSq = 0
         const start = sec * sampleRate

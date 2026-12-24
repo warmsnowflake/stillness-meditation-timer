@@ -13,6 +13,14 @@ export interface AmbientMusicOption {
  */
 export const CONTINUOUS_TRACK_SECONDS = 30 * 60
 
+export const REAL_RECORDING_URLS: Partial<
+  Record<Exclude<AmbientMusicId, 'off'>, string>
+> = {
+  'gentle-rain': './audio/light-rain.mp3',
+  handpan: './audio/handpan.mp3',
+  bansuri: './audio/bansuri.mp3',
+}
+
 export const AMBIENT_MUSIC_CATALOG: AmbientMusicOption[] = [
   {
     id: 'off',
@@ -21,40 +29,61 @@ export const AMBIENT_MUSIC_CATALOG: AmbientMusicOption[] = [
     subtitle: 'Pure silence between meditation chimes',
   },
   {
-    id: 'ocean-waves',
-    label: 'Ocean Waves · 30m Unbroken',
-    shortLabel: 'Ocean Waves',
-    subtitle: 'Rolling coastal surf, gentle foamy shore wash & deep ocean tide (30m+ continuous)',
-  },
-  {
     id: 'gentle-rain',
-    label: 'Gentle Rain · 30m Unbroken',
-    shortLabel: 'Gentle Rain',
-    subtitle: 'Soft steady rainfall on leaves with delicate distant droplets (30m+ continuous)',
+    label: 'Very Light Rain · Real Recording',
+    shortLabel: 'Light Rain',
+    subtitle:
+      'Real soft garden rainfall at Shoseien Teahouse, Kyoto (OR poiesis · CC BY-SA)',
   },
   {
-    id: 'water-flowing',
-    label: 'Water Flowing · 30m Unbroken',
-    shortLabel: 'Water Flowing',
-    subtitle: 'Tranquil mountain stream & clear brook flowing over smooth stones (30m+ continuous)',
+    id: 'handpan',
+    label: 'Acoustic Handpan · Real Recording',
+    shortLabel: 'Handpan',
+    subtitle:
+      'Real binaural acoustic cave handpan meditation (Pavel Paseka · CC BY)',
+  },
+  {
+    id: 'bansuri',
+    label: 'Bansuri Flute · Real Recording',
+    shortLabel: 'Bansuri',
+    subtitle:
+      'Real solo E-bass Indian bamboo bansuri meditation (Public Domain)',
   },
   {
     id: 'earth-drone',
     label: 'Sacred Tanpura · 432 Hz',
     shortLabel: '432 Hz Drone',
-    subtitle: 'Steady grounding 432 Hz fifths for deep meditation & sigil focus (30m+ continuous)',
+    subtitle:
+      'Steady grounding 432 Hz fifths for deep meditation & sigil focus (30m+ continuous)',
+  },
+  {
+    id: 'ocean-waves',
+    label: 'Ocean Waves · 30m Unbroken',
+    shortLabel: 'Ocean Waves',
+    subtitle:
+      'Rolling coastal surf, gentle foamy shore wash & deep ocean tide (30m+ continuous)',
+  },
+  {
+    id: 'water-flowing',
+    label: 'Water Flowing · 30m Unbroken',
+    shortLabel: 'Water Flowing',
+    subtitle:
+      'Tranquil mountain stream & clear brook flowing over smooth stones (30m+ continuous)',
   },
 ]
 
 const VALID_AMBIENT_IDS = new Set<AmbientMusicId>([
   'off',
-  'ocean-waves',
   'gentle-rain',
-  'water-flowing',
+  'handpan',
+  'bansuri',
   'earth-drone',
+  'ocean-waves',
+  'water-flowing',
 ])
 
 export function normalizeAmbientMusicId(raw: unknown): AmbientMusicId {
+  if (raw === 'light-rain') return 'gentle-rain'
   if (typeof raw === 'string' && VALID_AMBIENT_IDS.has(raw as AmbientMusicId)) {
     return raw as AmbientMusicId
   }
@@ -877,11 +906,21 @@ class AmbientMusicPlayer {
   private liveGraph: LiveNatureGraph | null = null
   private fallbackAudioEl: HTMLAudioElement | null = null
 
-  /** Instant 30s starter Blob + full 30-minute (1,800s) unbroken WAV Blob per track */
+  /** Instant 30s starter Blob + full 30-minute (1,800s) unbroken WAV Blob per procedural track */
   private longTrackUrlCache = new Map<Exclude<AmbientMusicId, 'off'>, string>()
   private starterUrlCache = new Map<Exclude<AmbientMusicId, 'off'>, string>()
   private pendingLongBuilds = new Set<Exclude<AmbientMusicId, 'off'>>()
   private worker: Worker | null = null
+
+  /** Decoded gapless Web Audio buffers for real acoustic recordings (Light Rain, Handpan, Bansuri) */
+  private decodedBufferCache = new Map<
+    Exclude<AmbientMusicId, 'off'>,
+    AudioBuffer
+  >()
+  private pendingDecodes = new Map<
+    Exclude<AmbientMusicId, 'off'>,
+    Promise<AudioBuffer | null>
+  >()
 
   private currentTrack: AmbientMusicId = 'off'
   private currentVolume = 0.45
@@ -937,6 +976,9 @@ class AmbientMusicPlayer {
   }
 
   private getStarterOrLongUrl(trackId: Exclude<AmbientMusicId, 'off'>): string {
+    const realUrl = REAL_RECORDING_URLS[trackId]
+    if (realUrl) return realUrl
+
     const longUrl = this.longTrackUrlCache.get(trackId)
     if (longUrl) return longUrl
 
@@ -956,7 +998,88 @@ class AmbientMusicPlayer {
     return starter
   }
 
+  private loadRealAudioBuffer(
+    trackId: Exclude<AmbientMusicId, 'off'>,
+  ): Promise<AudioBuffer | null> {
+    const realUrl = REAL_RECORDING_URLS[trackId]
+    if (!realUrl || typeof window === 'undefined' || typeof fetch === 'undefined') {
+      return Promise.resolve(null)
+    }
+    const cached = this.decodedBufferCache.get(trackId)
+    if (cached) return Promise.resolve(cached)
+    const inflight = this.pendingDecodes.get(trackId)
+    if (inflight) return inflight
+
+    const ctx = this.ensureWebAudio()
+    if (!ctx || typeof ctx.decodeAudioData !== 'function') {
+      return Promise.resolve(null)
+    }
+
+    const job = fetch(realUrl)
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('HTTP error'))))
+      .then((ab) => ctx.decodeAudioData(ab))
+      .then((decoded) => {
+        this.decodedBufferCache.set(trackId, decoded)
+        this.pendingDecodes.delete(trackId)
+        return decoded
+      })
+      .catch(() => {
+        this.pendingDecodes.delete(trackId)
+        return null
+      })
+
+    this.pendingDecodes.set(trackId, job)
+    return job
+  }
+
+  private startDecodedBufferGraph(
+    ctx: AudioContext,
+    destination: AudioNode,
+    buf: AudioBuffer,
+    initialOffsetSec = 0,
+  ): LiveNatureGraph {
+    const graphMaster = ctx.createGain()
+    graphMaster.gain.value = 1
+    graphMaster.connect(destination)
+
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    src.loop = true
+    // Trim MP3 LAME encoder delay/padding (~26ms) at both ends for sample-exact gapless looping
+    const pad = Math.min(0.045, buf.duration * 0.05)
+    const loopEnd = Math.max(pad + 0.1, buf.duration - pad)
+    const loopSpan = Math.max(0.1, loopEnd - pad)
+    src.loopStart = pad
+    src.loopEnd = loopEnd
+    src.connect(graphMaster)
+    const startOffset = pad + (Math.max(0, initialOffsetSec) % loopSpan)
+    src.start(0, startOffset)
+
+    return {
+      stop: () => {
+        try {
+          const now = ctx.currentTime
+          graphMaster.gain.cancelScheduledValues(now)
+          graphMaster.gain.setValueAtTime(0, now)
+          graphMaster.disconnect()
+        } catch {
+          // Ignore
+        }
+        try {
+          src.stop()
+          src.disconnect()
+        } catch {
+          // Ignore
+        }
+      },
+    }
+  }
+
   private scheduleLong30MinBuild(trackId: Exclude<AmbientMusicId, 'off'>): void {
+    if (REAL_RECORDING_URLS[trackId]) {
+      void this.loadRealAudioBuffer(trackId)
+      return
+    }
     if (
       typeof window === 'undefined' ||
       typeof Worker === 'undefined' ||
@@ -1037,7 +1160,9 @@ class AmbientMusicPlayer {
           this.startFallbackEl(this.currentTrack, this.currentVolume)
         } else {
           this.pauseFallbackEl()
-          this.startWebGraph(this.currentTrack, this.currentVolume)
+          if (!this.startWebGraph(this.currentTrack, this.currentVolume)) {
+            this.startFallbackEl(this.currentTrack, this.currentVolume)
+          }
         }
       })
       if (typeof window !== 'undefined') {
@@ -1056,9 +1181,10 @@ class AmbientMusicPlayer {
     if (!this.isPlaying) return
     const el = this.ensureFallbackAudioEl()
     if (!el) return
+    this.fallbackBlessed = true
     const gen = this.playbackGen
     const nextUrl = this.getStarterOrLongUrl(trackId)
-    if (el.src !== nextUrl) {
+    if (el.getAttribute('src') !== nextUrl && el.src !== nextUrl) {
       el.src = nextUrl
     }
     el.loop = true
@@ -1145,19 +1271,68 @@ class AmbientMusicPlayer {
   ): boolean {
     const ctx = this.ensureWebAudio()
     if (!ctx || !this.gainNode) return false
+    const masterGain = this.gainNode
+
+    if (REAL_RECORDING_URLS[trackId]) {
+      const cachedBuf = this.decodedBufferCache.get(trackId)
+      if (!cachedBuf) {
+        const gen = this.playbackGen
+        void this.loadRealAudioBuffer(trackId).then((buf) => {
+          if (
+            !buf ||
+            gen !== this.playbackGen ||
+            !this.isPlaying ||
+            this.currentTrack !== trackId ||
+            (typeof document !== 'undefined' &&
+              document.visibilityState === 'hidden')
+          ) {
+            return
+          }
+          if (ctx.state === 'suspended') {
+            void ctx.resume().catch(() => {})
+          }
+          const curOffset = this.fallbackAudioEl?.currentTime ?? 0
+          this.pauseFallbackEl()
+          this.stopWebGraphOnly()
+          this.liveGraph = this.startDecodedBufferGraph(
+            ctx,
+            masterGain,
+            buf,
+            curOffset,
+          )
+          const safeV = Math.max(0.02, Math.min(1, this.currentVolume))
+          const tNow = ctx.currentTime
+          masterGain.gain.cancelScheduledValues(tNow)
+          masterGain.gain.setValueAtTime(safeV, tNow)
+        })
+        return false
+      }
+
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {})
+      }
+      this.stopWebGraphOnly()
+      this.liveGraph = this.startDecodedBufferGraph(ctx, masterGain, cachedBuf, 0)
+      const safeVol = Math.max(0.02, Math.min(1, volume))
+      const now = ctx.currentTime
+      masterGain.gain.cancelScheduledValues(now)
+      masterGain.gain.setValueAtTime(0.001, now)
+      masterGain.gain.linearRampToValueAtTime(safeVol, now + 0.45)
+      return true
+    }
 
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {})
     }
 
     this.stopWebGraphOnly()
-    this.liveGraph = startRealtimeWebAudioNatureGraph(ctx, this.gainNode, trackId)
+    this.liveGraph = startRealtimeWebAudioNatureGraph(ctx, masterGain, trackId)
 
     const safeVol = Math.max(0.02, Math.min(1, volume))
     const now = ctx.currentTime
-    this.gainNode.gain.cancelScheduledValues(now)
-    this.gainNode.gain.setValueAtTime(0.001, now)
-    this.gainNode.gain.linearRampToValueAtTime(safeVol, now + 0.45)
+    masterGain.gain.cancelScheduledValues(now)
+    masterGain.gain.setValueAtTime(0.001, now)
+    masterGain.gain.linearRampToValueAtTime(safeVol, now + 0.45)
     return true
   }
 

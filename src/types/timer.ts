@@ -123,10 +123,12 @@ export type BreathVisualMode =
 
 export type AmbientMusicId =
   | 'off'
-  | 'ocean-waves'
   | 'gentle-rain'
-  | 'water-flowing'
+  | 'handpan'
+  | 'bansuri'
   | 'earth-drone'
+  | 'ocean-waves'
+  | 'water-flowing'
 
 export interface AppSettings {
   volume: number

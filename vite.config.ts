@@ -16,7 +16,9 @@ function collectDistFiles(dir: string, rootDir = dir): string[] {
       st.isFile() &&
       entry !== 'sw.js' &&
       !entry.endsWith('.map') &&
-      !entry.endsWith('.mp4')
+      !entry.endsWith('.mp4') &&
+      !entry.endsWith('.mp3') &&
+      !entry.endsWith('.md')
     ) {
       const relPosix = relative(rootDir, full).split(sep).join(posix.sep)
       results.push(`./${relPosix}`)
