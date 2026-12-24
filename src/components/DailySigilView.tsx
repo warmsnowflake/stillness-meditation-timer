@@ -773,6 +773,7 @@ export function DailySigilView({
           <PhaseBellTuneSelector
             selectedSound={detectUniformBellSound(timerPreset)}
             volume={settings.volume}
+            onVolumeChange={(vol) => onUpdateSettings({ volume: vol })}
             onSelectSound={(sound) => patchTimer(buildUniformBellSettings(sound))}
           />
         </div>

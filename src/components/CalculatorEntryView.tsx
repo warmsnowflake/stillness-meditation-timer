@@ -16,6 +16,7 @@ import { PhaseBellTuneSelector } from './PhaseBellTuneSelector'
 interface CalculatorEntryViewProps {
   preset: MeditationPreset
   volume?: number
+  onVolumeChange?: (nextVolume: number) => void
   onUpdatePreset: (updater: (prev: MeditationPreset) => MeditationPreset) => void
   onDuplicateAsNew: () => void
   onStartSession: () => void
@@ -219,6 +220,7 @@ function MinuteSecondField({
 export function CalculatorEntryView({
   preset,
   volume = 0.85,
+  onVolumeChange,
   onUpdatePreset,
   onDuplicateAsNew,
   onStartSession,
@@ -586,6 +588,7 @@ export function CalculatorEntryView({
           <PhaseBellTuneSelector
             selectedSound={detectUniformBellSound(preset)}
             volume={volume}
+            onVolumeChange={onVolumeChange}
             onSelectSound={(sound) =>
               onUpdatePreset((prev) => ({
                 ...prev,

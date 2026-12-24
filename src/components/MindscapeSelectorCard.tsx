@@ -173,7 +173,7 @@ export function MindscapeSelectorCard({
           })}
         </div>
 
-        {(settings.ambientMusic ?? 'off') !== 'off' && (
+        {safeMusicId !== 'off' && (
           <div className="mt-2 space-y-1.5">
             <p className="text-[11px]" style={{ color: labelSecondary }}>
               {currentMusic.subtitle}
@@ -181,8 +181,14 @@ export function MindscapeSelectorCard({
             <div className="flex items-center gap-2">
               <Volume2
                 className="h-3.5 w-3.5 shrink-0"
-                style={{ color: labelSecondary }}
+                style={{ color: 'var(--ios-tint)' }}
               />
+              <span
+                className="w-14 shrink-0 text-[11px] font-medium"
+                style={{ color: labelSecondary }}
+              >
+                Music Vol
+              </span>
               <input
                 aria-label="Meditative music volume"
                 type="range"
@@ -204,6 +210,40 @@ export function MindscapeSelectorCard({
                 {Math.round((settings.musicVolume ?? 0.45) * 100)}%
               </span>
             </div>
+          </div>
+        )}
+
+        {isLiveSession && (
+          <div className="mt-2 flex items-center gap-2">
+            <Volume2
+              className="h-3.5 w-3.5 shrink-0"
+              style={{ color: 'var(--ios-amber)' }}
+            />
+            <span
+              className="w-14 shrink-0 text-[11px] font-medium"
+              style={{ color: labelSecondary }}
+            >
+              Bell Vol
+            </span>
+            <input
+              aria-label="Interval bell volume"
+              type="range"
+              min={0.05}
+              max={1}
+              step={0.05}
+              value={settings.volume}
+              onChange={(e) => {
+                const vol = Number(e.target.value)
+                onUpdateSettings({ volume: vol })
+              }}
+              className="h-1.5 flex-1 accent-[var(--ios-amber)]"
+            />
+            <span
+              className="tabular-clock w-9 text-right text-[11px] font-semibold"
+              style={{ color: 'var(--ios-amber)' }}
+            >
+              {Math.round(settings.volume * 100)}%
+            </span>
           </div>
         )}
       </div>

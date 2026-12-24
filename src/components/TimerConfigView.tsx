@@ -200,6 +200,7 @@ export function TimerConfigView({
         <CalculatorEntryView
           preset={preset}
           volume={settings.volume}
+          onVolumeChange={(vol) => onUpdateSettings({ volume: vol })}
           onUpdatePreset={onUpdatePreset}
           onDuplicateAsNew={onDuplicateAsNew}
           onStartSession={onStartSession}
@@ -257,6 +258,7 @@ export function TimerConfigView({
                 label="Set Same Tune for All Phases"
                 selectedSound={detectUniformBellSound(preset)}
                 volume={settings.volume}
+                onVolumeChange={(vol) => onUpdateSettings({ volume: vol })}
                 onSelectSound={(sound) =>
                   onUpdatePreset((prev) => ({
                     ...prev,

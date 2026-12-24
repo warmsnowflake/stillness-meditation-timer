@@ -232,17 +232,39 @@ export interface SessionMediaCallbacks {
   onRemoteSkip?: () => void
 }
 
+/**
+ * Converts a 0.02..1.00 UI Bell Volume slider value into a perceptual digital
+ * amplitude multiplier (x^1.65) so 20% genuinely sounds whisper-soft beneath
+ * an 80%+ soundscape on iPhone (where HTMLAudioElement.volume is read-only 1.0).
+ */
+export function computePerceptualBellGain(volume: number): number {
+  if (volume <= 0.001) return 0
+  const clamped = Math.max(0.02, Math.min(1, volume))
+  return Math.pow(clamped, 1.65)
+}
+
 class HighPriorityIOSBellEngine {
   private pcmCache = new Map<string, Int16Array>()
-  private previewUrls = new Map<Exclude<BellSoundId, 'silent'>, string>()
   private previewPool: HTMLAudioElement[] = []
   private previewCursor = 0
   private pendingPreviewTimers = new Set<number>()
+
+  /** Web Audio context + cached AudioBuffers for true iOS digital volume on previews & manual strikes */
+  private previewCtx: AudioContext | null = null
+  private previewBufferCache = new Map<Exclude<BellSoundId, 'silent'>, AudioBuffer>()
+  private activePreviewSources = new Set<AudioBufferSourceNode>()
 
   /** Persistent DOM-attached <audio> element for high-priority iOS background/lock-screen playback */
   private sessionAudioEl: HTMLAudioElement | null = null
   private sessionBlobUrl: string | null = null
   private sessionCallbacks: SessionMediaCallbacks = {}
+  private activeSessionParams: {
+    segments: TimelineSegment[]
+    preset: MeditationPreset
+    callbacks: SessionMediaCallbacks
+    volume: number
+  } | null = null
+  private volumeHotSwapTimer: number | null = null
 
   private setIOSPlaybackPriority(): void {
     if (typeof navigator === 'undefined') return
@@ -269,18 +291,58 @@ class HighPriorityIOSBellEngine {
     return pcm
   }
 
-  private getPreviewWavUrl(sound: Exclude<BellSoundId, 'silent'>): string {
-    let url = this.previewUrls.get(sound)
-    if (!url) {
+  private ensurePreviewAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext
+    if (!Ctor) return null
+    if (!this.previewCtx) {
+      try {
+        this.previewCtx = new Ctor()
+      } catch {
+        return null
+      }
+    }
+    if (this.previewCtx.state === 'suspended') {
+      void this.previewCtx.resume().catch(() => {})
+    }
+    return this.previewCtx
+  }
+
+  private getPreviewAudioBuffer(
+    ctx: AudioContext,
+    sound: Exclude<BellSoundId, 'silent'>,
+  ): AudioBuffer {
+    let buf = this.previewBufferCache.get(sound)
+    if (!buf) {
       const sampleRate = 22050
       const pcm = this.getInstrumentPcm(sound, sampleRate)
-      const buf = new ArrayBuffer(44 + pcm.length * 2)
-      writeWavHeader(new DataView(buf), pcm.length, sampleRate)
-      new Int16Array(buf, 44, pcm.length).set(pcm)
-      url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
-      this.previewUrls.set(sound, url)
+      buf = ctx.createBuffer(1, pcm.length, sampleRate)
+      const ch = buf.getChannelData(0)
+      for (let i = 0; i < pcm.length; i += 1) {
+        ch[i] = pcm[i] / 32768
+      }
+      this.previewBufferCache.set(sound, buf)
     }
-    return url
+    return buf
+  }
+
+  private buildScaledPreviewWavUrl(
+    sound: Exclude<BellSoundId, 'silent'>,
+    gain: number,
+  ): string {
+    const sampleRate = 22050
+    const pcm = this.getInstrumentPcm(sound, sampleRate)
+    const buf = new ArrayBuffer(44 + pcm.length * 2)
+    writeWavHeader(new DataView(buf), pcm.length, sampleRate)
+    const out = new Int16Array(buf, 44, pcm.length)
+    for (let i = 0; i < pcm.length; i += 1) {
+      const s = Math.round(pcm[i] * gain)
+      out[i] = s > 32767 ? 32767 : s < -32767 ? -32767 : s
+    }
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
   }
 
   private ensureSessionAudioElement(): HTMLAudioElement | null {
@@ -316,29 +378,22 @@ class HighPriorityIOSBellEngine {
     if (typeof window === 'undefined') return
     this.setIOSPlaybackPriority()
     this.ensureSessionAudioElement()
+    this.ensurePreviewAudioContext()
     this.ensurePreviewPool()
   }
 
   /**
-   * Synthesizes a single continuous foreground-priority WAV track containing all
-   * scheduled chimes + an anti-sleep -72 dBFS sub-audible carrier, starts playback
-   * synchronously inside the user's tap, and registers iOS Lock Screen MediaSession
-   * ("Now Playing") so chimes ALWAYS play even after the iPhone screen turns off!
+   * Synthesizes the continuous foreground-priority session WAV buffer with digital
+   * perceptual bell gain baked directly into every chime strike (so iPhone hardware,
+   * which ignores HTMLAudioElement.volume, honors 5%..100% bell volume independently
+   * of the soundscape even while the screen is locked!).
    */
-  public startSessionTrack(
+  public buildSessionWavBuffer(
     segments: TimelineSegment[],
     preset: MeditationPreset,
     volume: number,
-    callbacks: SessionMediaCallbacks,
     initialOffsetSec = 0,
-  ): void {
-    if (typeof window === 'undefined') return
-    this.setIOSPlaybackPriority()
-    this.sessionCallbacks = callbacks
-
-    const audioEl = this.ensureSessionAudioElement()
-    if (!audioEl) return
-
+  ): { buffer: ArrayBuffer; maxAudioSec: number; sessionDurationSec: number } {
     const sessionDurationSec =
       segments.length > 0 ? segments[segments.length - 1].endOffsetMs / 1000 : 60
     const strikes = extractSessionStrikes(segments, preset)
@@ -351,7 +406,6 @@ class HighPriorityIOSBellEngine {
       }
     }
 
-    // Choose sample rate to keep full harmonic clarity (< 2.7 kHz) and compact RAM (< 60 MB)
     const sampleRate =
       maxAudioSec <= 1200 ? 16000 : maxAudioSec <= 2700 ? 11025 : 8000
     const totalSamples = Math.ceil(maxAudioSec * sampleRate)
@@ -359,8 +413,8 @@ class HighPriorityIOSBellEngine {
     writeWavHeader(new DataView(buffer), totalSamples, sampleRate)
     const pcm = new Int16Array(buffer, 44, totalSamples)
 
-    // Fill fast 1-sec blocks of -72 dBFS (amplitude ±8) smooth 32 Hz carrier so iOS
-    // mediaserverd never detects digital all-zero silence and never drops audio wake priority.
+    // Keep -72 dBFS (amplitude ±8) smooth 32 Hz wake-priority carrier unscaled so iOS
+    // mediaserverd never drops lock-screen wake priority even at very soft 5% bell volume.
     const carrierSec = new Int16Array(sampleRate)
     for (let i = 0; i < sampleRate; i += 1) {
       carrierSec[i] = Math.round(Math.sin((2 * Math.PI * 32 * i) / sampleRate) * 8)
@@ -374,8 +428,7 @@ class HighPriorityIOSBellEngine {
       }
     }
 
-    // Only bake strikes at or after initialOffsetSec when hot-swapping mid-session
-    // (or all strikes when initialOffsetSec === 0)
+    const bellGain = computePerceptualBellGain(volume)
     const minStrikeSec = initialOffsetSec > 0.15 ? initialOffsetSec + 0.02 : 0
     for (const st of strikes) {
       if (st.timeSec < minStrikeSec) continue
@@ -383,10 +436,47 @@ class HighPriorityIOSBellEngine {
       const startIdx = Math.max(0, Math.floor(st.timeSec * sampleRate))
       const endIdx = Math.min(totalSamples, startIdx + instPcm.length)
       for (let idx = startIdx; idx < endIdx; idx += 1) {
-        const mixed = pcm[idx] + instPcm[idx - startIdx]
+        const scaledSample = Math.round(instPcm[idx - startIdx] * bellGain)
+        const mixed = pcm[idx] + scaledSample
         pcm[idx] = mixed > 32767 ? 32767 : mixed < -32767 ? -32767 : mixed
       }
     }
+
+    return { buffer, maxAudioSec, sessionDurationSec }
+  }
+
+  public startSessionTrack(
+    segments: TimelineSegment[],
+    preset: MeditationPreset,
+    volume: number,
+    callbacks: SessionMediaCallbacks,
+    initialOffsetSec = 0,
+    keepPaused = false,
+  ): void {
+    if (typeof window === 'undefined') return
+    if (this.volumeHotSwapTimer !== null) {
+      window.clearTimeout(this.volumeHotSwapTimer)
+      this.volumeHotSwapTimer = null
+    }
+    this.setIOSPlaybackPriority()
+    this.sessionCallbacks = callbacks
+    const clampedVolume = Math.max(0.02, Math.min(1, volume))
+    this.activeSessionParams = {
+      segments,
+      preset,
+      callbacks,
+      volume: clampedVolume,
+    }
+
+    const audioEl = this.ensureSessionAudioElement()
+    if (!audioEl) return
+
+    const { buffer, maxAudioSec, sessionDurationSec } = this.buildSessionWavBuffer(
+      segments,
+      preset,
+      clampedVolume,
+      initialOffsetSec,
+    )
 
     if (this.sessionBlobUrl) {
       URL.revokeObjectURL(this.sessionBlobUrl)
@@ -398,25 +488,58 @@ class HighPriorityIOSBellEngine {
     const clampedStart = Math.max(0, Math.min(initialOffsetSec, maxAudioSec - 0.5))
     audioEl.pause()
     audioEl.src = this.sessionBlobUrl
-    audioEl.volume = Math.max(0.05, Math.min(1, volume))
+    // Keep HTMLAudioElement.volume at 1.0 on all platforms because perceptual gain
+    // is baked directly into the WAV PCM samples (works on iOS + avoids double-scaling on desktop)
+    audioEl.volume = 1.0
     audioEl.currentTime = clampedStart
-    void audioEl.play().catch(() => {
-      // Fallback if autoplay blocked
-    })
+    if (!keepPaused) {
+      void audioEl.play().catch(() => {
+        // Fallback if autoplay blocked
+      })
+    }
 
     this.configureMediaSession(
       preset.name,
       'Phase 1',
       sessionDurationSec,
       clampedStart,
-      'playing',
+      keepPaused ? 'paused' : 'playing',
     )
   }
 
   public setSessionVolume(volume: number): void {
-    if (this.sessionAudioEl) {
-      this.sessionAudioEl.volume = Math.max(0.05, Math.min(1, volume))
+    const clampedVolume = Math.max(0.02, Math.min(1, volume))
+    if (
+      !this.activeSessionParams ||
+      !this.sessionAudioEl ||
+      !this.sessionBlobUrl ||
+      typeof window === 'undefined'
+    ) {
+      return
     }
+    if (Math.abs(this.activeSessionParams.volume - clampedVolume) < 0.005) {
+      return
+    }
+    if (this.volumeHotSwapTimer !== null) {
+      window.clearTimeout(this.volumeHotSwapTimer)
+    }
+    // Debounce live mid-session slider drags so WAV hot-swap is instant & glitch-free
+    this.volumeHotSwapTimer = window.setTimeout(() => {
+      this.volumeHotSwapTimer = null
+      const params = this.activeSessionParams
+      const el = this.sessionAudioEl
+      if (!params || !el || !this.sessionBlobUrl) return
+      const wasPaused = el.paused
+      const curSec = Number.isFinite(el.currentTime) ? el.currentTime : 0
+      this.startSessionTrack(
+        params.segments,
+        params.preset,
+        clampedVolume,
+        params.callbacks,
+        curSec,
+        wasPaused,
+      )
+    }, 120)
   }
 
   public pauseSessionTrack(): void {
@@ -454,6 +577,11 @@ class HighPriorityIOSBellEngine {
   }
 
   public stopSessionTrack(): void {
+    if (this.volumeHotSwapTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.volumeHotSwapTimer)
+      this.volumeHotSwapTimer = null
+    }
+    this.activeSessionParams = null
     if (this.sessionAudioEl) {
       try {
         this.sessionAudioEl.pause()
@@ -536,6 +664,15 @@ class HighPriorityIOSBellEngine {
       window.clearTimeout(id)
     }
     this.pendingPreviewTimers.clear()
+    for (const src of this.activePreviewSources) {
+      try {
+        src.stop()
+        src.disconnect()
+      } catch {
+        // Ignore
+      }
+    }
+    this.activePreviewSources.clear()
     for (const el of this.previewPool) {
       try {
         el.pause()
@@ -579,17 +716,47 @@ class HighPriorityIOSBellEngine {
     sound: Exclude<BellSoundId, 'silent'>,
     volume: number,
   ): void {
-    const url = this.getPreviewWavUrl(sound)
+    const bellGain = computePerceptualBellGain(volume)
+    const ctx = this.ensurePreviewAudioContext()
+    if (ctx) {
+      try {
+        const buf = this.getPreviewAudioBuffer(ctx, sound)
+        const src = ctx.createBufferSource()
+        const gainNode = ctx.createGain()
+        src.buffer = buf
+        gainNode.gain.value = bellGain
+        src.connect(gainNode)
+        gainNode.connect(ctx.destination)
+        this.activePreviewSources.add(src)
+        src.onended = () => {
+          this.activePreviewSources.delete(src)
+          try {
+            gainNode.disconnect()
+          } catch {
+            // Ignore
+          }
+        }
+        src.start(0)
+        return
+      } catch {
+        // Fall through to PCM-scaled WAV element
+      }
+    }
+
     const pool = this.ensurePreviewPool()
     const player = pool[this.previewCursor % pool.length]
     this.previewCursor = (this.previewCursor + 1) % pool.length
     if (!player) return
     try {
+      const scaledUrl = this.buildScaledPreviewWavUrl(sound, bellGain)
       player.pause()
-      player.src = url
+      player.src = scaledUrl
       player.currentTime = 0
-      player.volume = Math.max(0.05, Math.min(1, volume))
-      void player.play().catch(() => {})
+      player.volume = 1.0
+      player.onended = () => URL.revokeObjectURL(scaledUrl)
+      void player.play().catch(() => {
+        URL.revokeObjectURL(scaledUrl)
+      })
     } catch {
       // Ignore preview playback errors
     }
