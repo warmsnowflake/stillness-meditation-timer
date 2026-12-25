@@ -315,9 +315,14 @@ export function ActiveSessionModal({
                 className="h-full max-h-full w-full max-w-full object-contain select-none"
               />
             </div>
-            <div className="tabular-clock shrink-0 pb-[max(0.35rem,env(safe-area-inset-bottom))] text-xs font-medium text-white/45">
+            <div className="tabular-clock shrink-0 px-3 pb-[max(0.35rem,env(safe-area-inset-bottom))] text-center text-xs font-medium text-white/45">
+              {(activeSigil.belowSigilPrompt || activeSigil.wordOfPower) && (
+                <span className="mr-2 font-semibold text-amber-300/65">
+                  {activeSigil.belowSigilPrompt ?? activeSigil.wordOfPower} ·
+                </span>
+              )}
               {isLingering
-                ? `+${formatClock(lingeringOvertimeSeconds)} · Tap to show controls`
+                ? `${activeSigil.closingAction ? `${activeSigil.closingAction} · ` : ''}+${formatClock(lingeringOvertimeSeconds)} · Tap to show controls`
                 : `${formatClock(remainingSeconds)} · Tap to show controls`}
             </div>
           </>
@@ -339,6 +344,13 @@ export function ActiveSessionModal({
 
   // Dedicated Full-Viewport Sigil Gazing View: Sigil fills the screen, minimal bottom bar
   if (activeSigil && status !== 'completed') {
+    const liveWordPrompt =
+      activeSigil.belowSigilPrompt ?? activeSigil.wordOfPower ?? null
+    const liveClosingCue = activeSigil.closingAction ?? null
+    const emphasizeClosingCue =
+      Boolean(liveClosingCue) &&
+      (isLingering || (!isContinuousActive && totalRemainingSeconds <= 15))
+
     return (
       <div className="fixed inset-0 z-[45] flex flex-col bg-black text-white">
         {/* Full-Bleed Sigil Viewing Area */}
@@ -402,6 +414,32 @@ export function ActiveSessionModal({
             </div>
           )}
         </div>
+
+        {/* Slim Word of Power / Closing Blink Cue Strip (only when sigil has chant or blink cue) */}
+        {(liveWordPrompt || liveClosingCue) && (
+          <div
+            id="active-sigil-cue-strip"
+            className="shrink-0 px-3 pb-1 text-center"
+          >
+            <div className="mx-auto inline-flex max-w-lg flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-full border border-amber-400/25 bg-white/[0.08] px-3 py-0.5 text-[11px] font-semibold tracking-wide text-amber-200 backdrop-blur-md">
+              {liveWordPrompt && <span>{liveWordPrompt}</span>}
+              {liveWordPrompt && liveClosingCue && (
+                <span className="text-white/35">·</span>
+              )}
+              {liveClosingCue && (
+                <span
+                  className={
+                    emphasizeClosingCue
+                      ? 'font-bold text-amber-300'
+                      : 'text-white/80'
+                  }
+                >
+                  {liveClosingCue}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Minimal Single-Row Bottom Timer & Transport Strip */}
         <div className="shrink-0 px-2.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]">

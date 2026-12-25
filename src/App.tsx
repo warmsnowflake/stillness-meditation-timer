@@ -19,12 +19,21 @@ import { SeasonalBackdrop } from './components/SeasonalBackdrop'
 import { SettingsSheet } from './components/SettingsSheet'
 import { TimerConfigView } from './components/TimerConfigView'
 import {
+  clearDailySigilCustomPreset,
+  createDefaultSigilTimerPreset,
   DAILY_SIGILS_CATALOG,
+  getDailyThreeSigils,
   loadCustomDailySigils,
   loadDailySigilTimerPreset,
   saveCustomDailySigils,
   saveDailySigilTimerPreset,
 } from './data/dailySigils'
+import {
+  getEclipseLockoutStatus,
+  localDateFromSerial,
+  toLocalCalendarSerial,
+} from './engine/eclipseLockout'
+import { detectUniformBellSound } from './engine/formulaParser'
 import { resolveActiveSeason, SEASONS_CATALOG } from './engine/seasons'
 import { useMeditationSession } from './hooks/useMeditationSession'
 import {
@@ -58,25 +67,43 @@ export function App() {
   const [appState, setAppState] = useState<PersistedAppState>(() =>
     loadPersistedState(),
   )
+  const [todaySerial, setTodaySerial] = useState<number>(() =>
+    toLocalCalendarSerial(new Date()),
+  )
+  const todayDate = useMemo(
+    () => localDateFromSerial(todaySerial),
+    [todaySerial],
+  )
+  const todayThreeSigils = useMemo(
+    () => getDailyThreeSigils(todayDate),
+    [todayDate],
+  )
+  const eclipseStatus = useMemo(
+    () => getEclipseLockoutStatus(todayDate),
+    [todayDate],
+  )
   const [customSigils, setCustomSigils] = useState<DailySigilItem[]>(() =>
     loadCustomDailySigils(),
   )
-  const allSigils = useMemo(
-    () => [...customSigils, ...DAILY_SIGILS_CATALOG],
-    [customSigils],
+  const visibleSigils = useMemo(
+    () => [...todayThreeSigils, ...customSigils],
+    [todayThreeSigils, customSigils],
   )
   const [selectedSigilId, setSelectedSigilId] = useState<string>(
-    () => allSigils[0]?.id ?? DAILY_SIGILS_CATALOG[0].id,
+    () => todayThreeSigils[0]?.id ?? DAILY_SIGILS_CATALOG[0].id,
   )
   const selectedSigil = useMemo(
     () =>
-      allSigils.find((s) => s.id === selectedSigilId) ??
-      allSigils[0] ??
+      visibleSigils.find((s) => s.id === selectedSigilId) ??
+      todayThreeSigils[0] ??
       DAILY_SIGILS_CATALOG[0],
-    [allSigils, selectedSigilId],
+    [visibleSigils, selectedSigilId, todayThreeSigils],
   )
   const [sigilTimerPreset, setSigilTimerPreset] = useState<MeditationPreset>(
-    () => loadDailySigilTimerPreset(DAILY_SIGILS_CATALOG[0]),
+    () =>
+      loadDailySigilTimerPreset(
+        todayThreeSigils[0] ?? DAILY_SIGILS_CATALOG[0],
+      ),
   )
   const [activeTab, setActiveTab] = useState<ActiveTab>('timer')
   const [showSettings, setShowSettings] = useState(false)
@@ -91,8 +118,50 @@ export function App() {
   }, [customSigils])
 
   useEffect(() => {
-    saveDailySigilTimerPreset(sigilTimerPreset)
-  }, [sigilTimerPreset])
+    saveDailySigilTimerPreset(sigilTimerPreset, undefined, selectedSigil.id)
+  }, [sigilTimerPreset, selectedSigil.id])
+
+  // Refresh daily 3-sigil rotation & eclipse lockout across local midnight
+  useEffect(() => {
+    const syncCalendarDay = () => {
+      const nextSerial = toLocalCalendarSerial(new Date())
+      setTodaySerial((prevSerial) => {
+        if (prevSerial === nextSerial) return prevSerial
+        const nextThree = getDailyThreeSigils(localDateFromSerial(nextSerial))
+        const first = nextThree[0]
+        if (first) {
+          setSelectedSigilId((currId) => {
+            const stillVisible =
+              nextThree.some((s) => s.id === currId) ||
+              customSigils.some((s) => s.id === currId)
+            if (!stillVisible) {
+              setSigilTimerPreset((prevPreset) =>
+                loadDailySigilTimerPreset(
+                  first,
+                  undefined,
+                  detectUniformBellSound(prevPreset),
+                ),
+              )
+              return first.id
+            }
+            return currId
+          })
+        }
+        return nextSerial
+      })
+    }
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncCalendarDay()
+    }
+    window.addEventListener('focus', syncCalendarDay)
+    document.addEventListener('visibilitychange', onVis)
+    const timer = window.setInterval(syncCalendarDay, 60_000)
+    return () => {
+      window.removeEventListener('focus', syncCalendarDay)
+      document.removeEventListener('visibilitychange', onVis)
+      window.clearInterval(timer)
+    }
+  }, [customSigils])
 
   // Sync light/dark class on <html>
   useEffect(() => {
@@ -272,31 +341,56 @@ export function App() {
   const handleSelectSigil = useCallback(
     (sigilId: string) => {
       setSelectedSigilId(sigilId)
-      const found = allSigils.find((s) => s.id === sigilId)
+      const found =
+        visibleSigils.find((s) => s.id === sigilId) ??
+        DAILY_SIGILS_CATALOG.find((s) => s.id === sigilId)
       if (found) {
-        setSigilTimerPreset((prev) => ({
-          ...prev,
-          name: `Daily Sigil · ${found.title}`,
-        }))
+        setSigilTimerPreset((prev) =>
+          loadDailySigilTimerPreset(
+            found,
+            undefined,
+            detectUniformBellSound(prev),
+          ),
+        )
       }
     },
-    [allSigils],
+    [visibleSigils],
   )
 
   const handleAddCustomSigil = useCallback((sigil: DailySigilItem) => {
     setCustomSigils((prev) => [sigil, ...prev])
     setSelectedSigilId(sigil.id)
-    setSigilTimerPreset((prev) => ({
-      ...prev,
-      name: `Daily Sigil · ${sigil.title}`,
-      interval1Seconds: sigil.defaultGazeSeconds,
-    }))
+    setSigilTimerPreset((prev) =>
+      createDefaultSigilTimerPreset(sigil, detectUniformBellSound(prev)),
+    )
   }, [])
 
-  const handleDeleteCustomSigil = useCallback((sigilId: string) => {
-    setCustomSigils((prev) => prev.filter((s) => s.id !== sigilId))
-    setSelectedSigilId(DAILY_SIGILS_CATALOG[0].id)
-  }, [])
+  const handleDeleteCustomSigil = useCallback(
+    (sigilId: string) => {
+      clearDailySigilCustomPreset(sigilId)
+      setCustomSigils((prev) => prev.filter((s) => s.id !== sigilId))
+      const fallbackSigil = todayThreeSigils[0] ?? DAILY_SIGILS_CATALOG[0]
+      setSelectedSigilId(fallbackSigil.id)
+      setSigilTimerPreset((prev) =>
+        loadDailySigilTimerPreset(
+          fallbackSigil,
+          undefined,
+          detectUniformBellSound(prev),
+        ),
+      )
+    },
+    [todayThreeSigils],
+  )
+
+  const handleResetSigilRecommendedTimer = useCallback(() => {
+    clearDailySigilCustomPreset(selectedSigil.id)
+    setSigilTimerPreset((prev) =>
+      createDefaultSigilTimerPreset(
+        selectedSigil,
+        detectUniformBellSound(prev),
+      ),
+    )
+  }, [selectedSigil])
 
   const handleExportBackup = useCallback(() => {
     const json = serializeBackupPayload(appState)
@@ -418,9 +512,11 @@ export function App() {
 
         {activeTab === 'sigil' && (
           <DailySigilView
-            sigils={allSigils}
+            dailySigils={todayThreeSigils}
+            customSigils={customSigils}
             selectedSigil={selectedSigil}
             timerPreset={sigilTimerPreset}
+            eclipseStatus={eclipseStatus}
             settings={appState.settings}
             onUpdateSettings={(patch) =>
               handleUpdateSettings((s) => ({ ...s, ...patch }))
@@ -431,9 +527,14 @@ export function App() {
             onUpdateTimerPreset={(updater) =>
               setSigilTimerPreset((prev) => updater(prev))
             }
-            onStartSigilSession={(presetToRun, sigilToRun) =>
+            onResetRecommendedTimer={handleResetSigilRecommendedTimer}
+            onNavigateToTimer={() => setActiveTab('timer')}
+            onStartSigilSession={(presetToRun, sigilToRun) => {
+              if (eclipseStatus.isRestricted && !sigilToRun.allowDuringEclipse) {
+                return
+              }
               session.startSession(presetToRun, sigilToRun)
-            }
+            }}
           />
         )}
 

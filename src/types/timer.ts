@@ -78,15 +78,44 @@ export interface TimelineSegment {
   onCompleteBell: BellCue | null
 }
 
+export type SigilCategory =
+  | 'higher_consciousness'
+  | 'healing'
+  | 'protection'
+  | 'wealth'
+  | 'solar_spells'
+
+export interface SigilRecommendedTimerPreset {
+  phaseCount: 1 | 2 | 3 | 4
+  interval1Label: string
+  interval1Seconds: number
+  interval2Label: string
+  interval2Seconds: number
+  repeatCount: number
+}
+
 export interface DailySigilItem {
   id: string
+  catalogNumber?: number
+  reviewRefNumber?: number
+  category?: SigilCategory
   dateLabel: string
   title: string
   intent: string
   imageUrl: string
   sourceAttribution?: string
   defaultGazeSeconds: number
+  recommendedTimerPreset?: SigilRecommendedTimerPreset
+  wordOfPower?: string | null
+  belowSigilPrompt?: string | null
+  closingAction?: string | null
+  practiceNote?: string | null
+  moreInfoText?: string | null
+  width?: number
+  height?: number
   isCustom?: boolean
+  /** Reserved for future dedicated eclipse-protection sigils (regular sigils default to false) */
+  allowDuringEclipse?: boolean
 }
 
 export interface SessionLogEntry {
